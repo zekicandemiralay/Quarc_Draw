@@ -56,7 +56,7 @@ export function PrefsDialog({ onClose }: { onClose: () => void }) {
         <Switch on={p.penOnly} onChange={(v) => prefs.set({ penOnly: v })} label="Pen-only drawing — fingers pan and zoom (recommended with a stylus)" />
         <Switch on={p.palmRejection} onChange={(v) => prefs.set({ palmRejection: v })} label="Palm rejection — ignore touches while the pen is active" />
         <Slider label="Pressure curve" value={p.pressureGamma} min={0.4} max={2.5} step={0.05} format={(v) => (v < 1 ? 'Softer' : v > 1 ? 'Firmer' : 'Linear') + ` (${v.toFixed(2)})`} onChange={(v) => prefs.set({ pressureGamma: v })} width={380} />
-        <div className="hint">Two-finger tap = undo · three-finger tap = redo · pinch to zoom and rotate · pen eraser end erases.</div>
+        <div className="hint">Two-finger tap = undo · three-finger tap = redo · pinch to zoom and rotate · a quick pinch fits the page on screen · pen eraser end erases.</div>
         <div className="divider" style={{ margin: 0 }} />
         <b>Documents</b>
         <Switch on={p.autosave} onChange={(v) => prefs.set({ autosave: v })} label="Autosave to the library a few seconds after every change" />

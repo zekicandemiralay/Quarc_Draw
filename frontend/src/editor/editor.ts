@@ -342,10 +342,49 @@ export class Editor {
     this.changed('view');
   }
   worldRectOf(page: Page): Rect { return this.view.pageRects.get(page.id) ?? { x: 0, y: 0, w: page.width, h: page.height }; }
-  fitPage(page: Page = this.page, padding = 48) {
+  /** the margin around a fitted page: slim where the canvas itself is small (a phone with the side panel open) */
+  fitPage(page: Page = this.page, padding = this.view.width < 500 || this.view.height < 320 ? 12 : 48) {
     this.relayout();
     this.view.fitRect(this.worldRectOf(page), padding);
     this.changed('view');
+  }
+  /** the whole page below the bar on the canvas, with room around it, so every side can be taken hold of (Crop, Snip) */
+  fitForHandles() {
+    const v = this.view;
+    if (!v.width) return;
+    const edge = 28, top = v.width < 720 ? 88 : 66, full = v.height, extra = top - edge; // two rows of bar on a phone
+    this.relayout();
+    v.height = full - extra; v.fitRect(this.worldRectOf(this.page), edge); v.height = full;
+    v.panBy(0, extra / 2);
+    this.changed('view');
+  }
+  /** is every corner of the active page on screen? */
+  get pageInView(): boolean {
+    const v = this.view, m = v.pageMatrix(this.page), pg = this.page;
+    return [[0, 0], [pg.width, 0], [pg.width, pg.height], [0, pg.height]].every(([x, y]) => {
+      const sx = m.a * x + m.c * y + m.e, sy = m.b * x + m.d * y + m.f;
+      return sx >= -1 && sy >= -1 && sx <= v.width + 1 && sy <= v.height + 1;
+    });
+  }
+  private viewAnim = 0;
+  /** stop a gliding fit (a new touch, pen or wheel takes over the view) */
+  stopViewAnimation() { this.viewAnim++; }
+  /** fit the page on screen with a short glide — the Fit buttons, Ctrl+0 and the quick pinch */
+  fitPageSmooth(page: Page = this.page) {
+    const v = this.view, from = { zoom: v.zoom, cx: v.cx, cy: v.cy };
+    this.fitPage(page);
+    const to = { zoom: v.zoom, cx: v.cx, cy: v.cy };
+    if (typeof requestAnimationFrame !== 'function' || (Math.abs(Math.log(to.zoom / from.zoom)) < 0.01 && Math.hypot(to.cx - from.cx, to.cy - from.cy) * to.zoom < 2)) return;
+    v.zoom = from.zoom; v.cx = from.cx; v.cy = from.cy;
+    const id = ++this.viewAnim, t0 = performance.now(), ms = 230;
+    const step = (now: number) => {
+      if (id !== this.viewAnim) return;
+      const t = Math.min(1, (now - t0) / ms), e = 1 - (1 - t) ** 3;
+      v.zoom = from.zoom * Math.pow(to.zoom / from.zoom, e); v.cx = from.cx + (to.cx - from.cx) * e; v.cy = from.cy + (to.cy - from.cy) * e;
+      this.changed('view');
+      if (t < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
   }
   fitWidth(page: Page = this.page) {
     this.relayout();

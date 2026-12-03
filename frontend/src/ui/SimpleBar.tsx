@@ -1,4 +1,4 @@
-// The floating bar of full-screen drawing: brush, eraser, colour, size, undo, redo — and a big way out.
+// The floating bar of full-screen drawing: brush, eraser, colour, size, undo, redo, fit — and a big way out.
 
 import { useRef, useState } from 'react';
 import type { Editor } from '../editor/editor';
@@ -37,6 +37,8 @@ export function SimpleBar({ ed }: { ed: Editor }) {
       <span className="sb-sep" />
       <button className="sb-btn" title="Undo (Ctrl+Z)" disabled={!canUndo} onClick={() => ed.undo()}><Icon name="undo" size={19} /></button>
       <button className="sb-btn" title="Redo (Ctrl+Shift+Z)" disabled={!canRedo} onClick={() => ed.redo()}><Icon name="redo" size={19} /></button>
+      <span className="sb-sep" />
+      <button className="sb-btn" title="Fit the page on screen (Ctrl+0, or pinch quickly)" aria-label="Fit page" onClick={() => ed.fitPageSmooth()}><Icon name="fit" size={19} /></button>
       {pick && (
         <Popover anchor={{ x: pick.left - 100, y: pick.top, w: pick.width, h: pick.height + 4 }} onClose={() => { ed.pushRecentColor(ed.fg); closedAt.current = performance.now(); setPick(null); }}>
           <ColorPicker compact color={fg} onChange={(c) => ed.setFg(c)} />

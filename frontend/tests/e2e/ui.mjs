@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { newPage } from './lib.mjs';
 // UI flows: library management, crop tool, curves & effects dialogs, text formatting, pages, library shapes.
 export async function ui({ page, rep, shot, assert, helpers: h, browser }) {
@@ -52,22 +53,159 @@ export async function ui({ page, rep, shot, assert, helpers: h, browser }) {
     assert((await page.locator('.doc-card').count()) === 1, 'search filters by title');
   });
 
-  await rep.step('crop tool: drag handles, apply, undo', async () => {
+  /** client position of a point given in page pixels */
+  const at = (pg, x, y) => pg.evaluate(([x, y]) => { const ed = window.__quarc.ed, m = ed.view.pageMatrix(ed.page), r = document.querySelector('.viewport').getBoundingClientRect(); return { x: r.left + m.a * x + m.c * y + m.e, y: r.top + m.b * x + m.d * y + m.f }; }, [x, y]);
+  const pull = async (a, b) => { await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(b.x, b.y, { steps: 8 }); await page.mouse.up(); await page.waitForTimeout(120); };
+  const size = (pg = page) => h.ev(pg, (ed) => [ed.page.width, ed.page.height]);
+  const frame = () => h.ev(page, (ed) => ({ ...ed.tool.cropRect }));
+  const pickTool = async (id) => { await h.ev(page, (ed, t) => ed.setTool(t), id); await page.waitForTimeout(200); };
+  /** one empty layer painted red all over */
+  const redLayer = async () => {
+    await h.reset(page); await h.cmd(page, 'layer.new');
+    await h.ev(page, (ed) => { const c = ed.layer.surface.ctx; c.fillStyle = '#d33'; c.fillRect(0, 0, ed.page.width, ed.page.height); ed.changed('doc', 'layers'); });
+    await h.cmd(page, 'view.fit'); await page.waitForTimeout(350);
+  };
+
+  await rep.step('crop: every side drags along its whole length (also from just outside), draw a frame, Crop / Cancel / Enter, undo', async () => {
     await page.fill('.lib-top input[placeholder^="Search"]', '');
     await page.locator('.doc-card').first().click(); await page.waitForSelector('canvas.overlay'); await page.waitForTimeout(600);
-    const w0 = await h.ev(page, (ed) => ed.page.width);
-    await h.ev(page, (ed) => ed.setTool('crop'));
-    await page.waitForTimeout(100);
-    const c = await h.center(page);
-    // drag the south-east corner inward
-    const corner = await page.evaluate(() => { const ed = window.__quarc.ed; const pm = ed.view.pageMatrix(ed.page); const r = document.querySelector('.viewport').getBoundingClientRect(); return { x: r.left + pm.a * ed.page.width + pm.e, y: r.top + pm.d * ed.page.height + pm.f }; });
-    await page.mouse.move(corner.x - 2, corner.y - 2); await page.mouse.down(); await page.mouse.move(corner.x - 300, corner.y - 150, { steps: 8 }); await page.mouse.up();
-    await page.keyboard.press('Enter'); await page.waitForTimeout(250);
-    const w1 = await h.ev(page, (ed) => ed.page.width);
-    assert(w1 < w0 - 300, `cropped ${w0} → ${w1}`);
+    const [W, H] = await size();
+    await pickTool('brush'); await pickTool('crop');
+    // the bottom side, far from its middle, taken from just below the page
+    let a = await at(page, W * 0.2, H);
+    await pull({ x: a.x, y: a.y + 8 }, { x: a.x, y: a.y - 92 });
+    let r = await frame();
+    assert(r.h < H - 60 && r.w === W && r.y === 0, `the bottom side moved (${JSON.stringify(r)})`);
+    // the left side near its top, from just inside; then the top-right corner
+    a = await at(page, 0, r.h * 0.12);
+    await pull({ x: a.x + 6, y: a.y }, { x: a.x + 106, y: a.y });
+    r = await frame(); assert(r.x > 60 && Math.abs(r.x + r.w - W) < 1, 'the left side moved');
+    a = await at(page, W, 0);
+    await pull(a, { x: a.x - 80, y: a.y + 40 });
+    r = await frame(); assert(r.x + r.w < W - 40 && r.y > 20, 'the corner moved both sides');
+    await page.click('.ca-btn[aria-label="Crop"]'); await page.waitForTimeout(400);
+    let [w1, h1] = await size();
+    assert(w1 === Math.round(r.w) && h1 === Math.round(r.h), `cropped to the frame (${w1}×${h1})`);
+    assert((await h.ev(page, (ed) => ed.toolId)) === 'brush', 'back to the brush');
     await page.keyboard.press('Control+z'); await page.waitForTimeout(150);
-    assert((await h.ev(page, (ed) => ed.page.width)) === w0, 'undo restores the size');
-    void c;
+    assert((await size())[0] === W, 'undo restores the size');
+    // draw the part to keep on an untouched page, apply with Enter
+    await pickTool('crop');
+    await pull(await at(page, W * 0.25, H * 0.25), await at(page, W * 0.75, H * 0.75));
+    await page.keyboard.press('Enter'); await page.waitForTimeout(400);
+    [w1, h1] = await size();
+    assert(Math.abs(w1 - W / 2) < 8 && Math.abs(h1 - H / 2) < 8, `cropped to the drawn frame (${w1}×${h1})`);
+    await page.keyboard.press('Control+z'); await page.waitForTimeout(150);
+    // a shape from the options bar applies at once; Cancel leaves the page alone
+    await pickTool('crop');
+    await page.selectOption('.optionsbar select', '1:1'); await page.waitForTimeout(120);
+    r = await frame(); assert(Math.abs(r.w - r.h) < 1, 'square frame');
+    await page.selectOption('.optionsbar select', 'free'); await page.waitForTimeout(120);
+    await page.click('.ca-btn[aria-label="Cancel"]'); await page.waitForTimeout(150);
+    assert((await size())[0] === W && (await h.ev(page, (ed) => ed.toolId)) === 'brush', 'cancel changes nothing');
+    await h.cmd(page, 'view.fit'); await page.waitForTimeout(350);
+  });
+
+  await rep.step('snip: drag and adjust a rectangle, Save gives a PNG of that area, Copy can be pasted, the drawing is untouched', async () => {
+    await redLayer();
+    const layers = await h.ev(page, (ed) => ed.page.layers.length);
+    await pickTool('brush');
+    await page.click('button[aria-label="Snip"]'); await page.waitForTimeout(200);
+    assert((await h.ev(page, (ed) => ed.toolId)) === 'snip', 'the title bar button picks the snip tool');
+    await pull(await at(page, 200, 150), await at(page, 800, 550));
+    const first = await h.ev(page, (ed) => ({ ...ed.tool.snipRect }));
+    assert(Math.abs(first.w - 600) < 8 && Math.abs(first.h - 400) < 8, `rectangle drawn (${first.w}×${first.h})`);
+    const a = await at(page, first.x + first.w * 0.15, first.y + first.h);
+    await pull(a, { x: a.x, y: a.y + 50 });
+    const r = await h.ev(page, (ed) => ({ ...ed.tool.snipRect }));
+    assert(r.h > first.h + 20 && Math.abs(r.w - first.w) < 1, 'the bottom side resizes it');
+    const dl = page.waitForEvent('download');
+    await page.click('.ca-btn[aria-label="Save"]');
+    const png = fs.readFileSync(await (await dl).path());
+    const x = Math.round(r.x), y = Math.round(r.y);
+    assert(png.readUInt32BE(16) === Math.round(r.w) && Math.abs(png.readUInt32BE(20) - Math.round(r.h)) <= 1, `PNG of the area (${png.readUInt32BE(16)}×${png.readUInt32BE(20)} at ${x},${y})`);
+    await page.click('.ca-btn[aria-label="Copy"]'); await page.waitForTimeout(400);
+    assert((await h.ev(page, (ed) => ed.page.layers.length)) === layers, 'snipping changes nothing');
+    await h.cmd(page, 'edit.paste'); await page.waitForTimeout(250);
+    assert((await h.ev(page, (ed) => ed.page.layers.length)) === layers + 1, 'the copy pastes as a layer');
+    await page.keyboard.press('Control+z'); await page.waitForTimeout(150);
+    await pickTool('snip');
+    await page.click('button[aria-label="Snip"]'); await page.waitForTimeout(150);
+    assert((await h.ev(page, (ed) => ed.toolId)) !== 'snip', 'the same button leaves the tool');
+  });
+
+  await rep.step('select rectangle: may start beside the page; the buttons on the canvas delete, crop and deselect', async () => {
+    await redLayer();
+    const [W, H] = await size();
+    await pickTool('marquee-rect');
+    const a = await at(page, 0, 0);
+    await pull({ x: a.x - 12, y: a.y - 8 }, await at(page, W / 2, H / 2));
+    const b = await h.ev(page, (ed) => ed.selection.bounds);
+    assert(b && b.x === 0 && b.y === 0 && Math.abs(b.w - W / 2) < 8, `selected from the margin (${JSON.stringify(b)})`);
+    const alpha = (x, y) => page.evaluate(([x, y]) => window.__quarc.ed.layer.surface.canvas.getContext('2d').getImageData(x, y, 1, 1).data[3], [x, y]);
+    await page.click('.ca-btn[aria-label="Delete"]'); await page.waitForTimeout(150);
+    assert((await alpha(10, 10)) === 0 && (await alpha(W - 10, H - 10)) === 255, 'only the selection was erased');
+    await page.click('.ca-btn[aria-label="Deselect"]'); await page.waitForTimeout(150);
+    assert((await h.ev(page, (ed) => ed.hasSelection)) === false && (await page.locator('.ca-bar').count()) === 0, 'deselected, bar gone');
+    await pull(await at(page, 100, 100), await at(page, 700, 500));
+    await page.click('.ca-btn[aria-label="Crop"]'); await page.waitForTimeout(400);
+    const [w1, h1] = await size();
+    assert(Math.abs(w1 - 600) < 8 && Math.abs(h1 - 400) < 8, `cropped to the selection (${w1}×${h1})`);
+    await page.keyboard.press('Control+z'); await page.waitForTimeout(150);
+    await pickTool('brush'); await h.cmd(page, 'view.fit'); await page.waitForTimeout(350);
+  });
+
+  await rep.step('a picture from the device: opening it gives a canvas of its size, adding it keeps the canvas', async () => {
+    const p = await newPage(browser);
+    await p.goto(h.url); await p.waitForSelector('.library');
+    const data = await p.evaluate(() => { const c = document.createElement('canvas'); c.width = 640; c.height = 1500; const x = c.getContext('2d'); x.fillStyle = '#c33'; x.fillRect(0, 0, 640, 1500); return c.toDataURL().split(',')[1]; });
+    const file = { name: 'holiday.png', mimeType: 'image/png', buffer: Buffer.from(data, 'base64') };
+    const [chooser] = await Promise.all([p.waitForEvent('filechooser'), p.click('.new-tile.open-picture')]);
+    await chooser.setFiles(file);
+    await p.waitForSelector('canvas.overlay'); await p.waitForTimeout(700);
+    assert(String(await size(p)) === '640,1500', `the canvas has the picture's size (${await size(p)})`);
+    assert(await h.ev(p, (ed) => ed.pageInView && ed.view.zoom * 1500 > ed.view.height * 0.75), 'and is fitted on screen');
+    await h.cmd(p, 'file.new'); await p.waitForSelector('.dialog'); await p.click('.dialog-f .btn.primary'); await p.waitForTimeout(500);
+    const before = String(await size(p)), n = await h.ev(p, (ed) => ed.page.layers.length);
+    const [again] = await Promise.all([p.waitForEvent('filechooser'), h.cmd(p, 'file.place')]);
+    await again.setFiles(file);
+    await p.waitForFunction((n) => window.__quarc.ed.page.layers.length === n + 1, n, { timeout: 8000 });
+    assert(String(await size(p)) === before, 'adding a picture does not resize the canvas');
+    await p.context().close();
+  });
+
+  await rep.step('phone: side panel beside the canvas with a fold arrow, menus behind one button, crop and library usable by finger', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+    await ctx.addInitScript(() => { if (!localStorage.getItem('quarcdraw.prefs.v1')) localStorage.setItem('quarcdraw.prefs.v1', JSON.stringify({ tutorialSeen: true })); });
+    const p = await ctx.newPage(); rep.attach(p);
+    await p.goto(h.url); await p.waitForSelector('.library');
+    for (const s of ['.lib-top .btn:has-text("Open")', '.lib-top .btn.primary', '.new-tile.open-picture']) {
+      const b = await p.locator(s).boundingBox(); assert(b && b.x >= 0 && b.x + b.width <= 360, `${s} is on screen`);
+    }
+    await h.cmd(p, 'file.new'); await p.waitForSelector('.dialog'); await p.click('.dialog-f .btn.primary'); await p.waitForSelector('canvas.overlay'); await p.waitForTimeout(500);
+    const box = (s) => p.locator(s).first().boundingBox();
+    let vp = await box('.viewport'), dock = await box('.dock');
+    assert(dock && vp.x + vp.width <= dock.x + 1 && vp.width >= 90, 'the panel is open beside the canvas, not over it');
+    const full = await box('.full-toggle'); assert(full.x + full.width <= vp.x + vp.width + 1, 'the full-screen button is not cut off');
+    assert(await p.evaluate(() => [...document.querySelectorAll('.titlebar > *')].every((e) => e.getBoundingClientRect().right <= innerWidth + 0.5)), 'the title bar fits');
+    await p.tap('.dock-toggle'); await p.waitForTimeout(500);
+    assert((await p.locator('.dock').count()) === 0 && (await box('.viewport')).width > 300, 'the arrow folds the panel away');
+    await p.tap('.dock-toggle'); await p.waitForTimeout(300); assert((await p.locator('.dock').count()) === 1, 'and brings it back');
+    await p.tap('.dock-toggle'); await p.waitForTimeout(500);
+    await p.tap('.compact-menu'); await p.tap('.compact-pop .menu-item:has-text("File")');
+    await p.waitForSelector('.compact-pop .menu-item:has-text("Add image to this drawing")', { timeout: 4000 });
+    await p.keyboard.press('Escape'); await p.waitForTimeout(150);
+    // crop by finger: the bottom side, taken below the page, then the button on the canvas
+    await h.ev(p, (ed) => ed.setTool('crop')); await p.waitForTimeout(300);
+    const cdp = await ctx.newCDPSession(p), start = await at(p, 400, 1080), y0 = start.y + 16;
+    const touch = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: start.x, y, id: 1 }] });
+    await touch('touchStart', y0);
+    for (let k = 1; k <= 8; k++) { await p.waitForTimeout(30); await touch('touchMove', y0 - 7 * k); }
+    await touch('touchEnd'); await p.waitForTimeout(300);
+    await p.tap('.ca-btn[aria-label="Crop"]'); await p.waitForTimeout(500);
+    const [w, hh] = await size(p);
+    assert(w === 1920 && hh < 900, `cropped from the bottom by finger (${w}×${hh})`);
+    await ctx.close();
   });
 
   await rep.step('curves dialog: shape the curve, live preview, apply changes pixels', async () => {
@@ -195,7 +333,7 @@ export async function ui({ page, rep, shot, assert, helpers: h, browser }) {
     await small.context().close(); await page.context().close();
   });
 
-  await rep.step('full-screen drawing: only the canvas and basic tools; Exit, Esc, F, the zoom pill and Back all return', async () => {
+  await rep.step('full-screen drawing: only the canvas and basic tools; Fit and a quick pinch fit the page; Exit, Esc, F, the zoom pill and Back all return', async () => {
     const fp = await newPage(browser);
     await fp.goto(h.url); await fp.waitForSelector('.library');
     await fp.click('.new-tile'); await fp.waitForSelector('.dialog');
@@ -228,6 +366,35 @@ export async function ui({ page, rep, shot, assert, helpers: h, browser }) {
     await fp.click('.simplebar .sb-color'); await fp.waitForSelector('.popover');
     await fp.keyboard.press('Escape'); await fp.waitForTimeout(150);
     assert((await fp.locator('.popover').count()) === 0 && await isFull(), 'Esc closes the colour picker first and stays in full screen');
+    // fitting the page: the bar's Fit button, and a quick pinch (two fingers pinched together fast) — both glide to the fitted view
+    const fitZoom = () => h.ev(fp, (ed) => { const s = ed.view.getState(); ed.fitPage(); const z = ed.view.zoom; ed.view.zoom = s.zoom; ed.view.cx = s.cx; ed.view.cy = s.cy; ed.changed('view'); return z; });
+    const zoomNow = () => h.ev(fp, (ed) => ed.view.zoom);
+    const want = await fitZoom();
+    await h.ev(fp, (ed) => { ed.zoomBy(3); ed.view.panBy(180, -90); ed.changed('view'); });
+    assert(Math.abs((await zoomNow()) / want - 3) < 0.01, 'zoomed in');
+    await fp.click('.simplebar .sb-btn[aria-label="Fit page"]'); await fp.waitForTimeout(450);
+    assert(Math.abs((await zoomNow()) / want - 1) < 1e-3, `the Fit button fits the page (${await zoomNow()} vs ${want})`);
+    await h.ev(fp, (ed) => { ed.zoomBy(2.5); ed.changed('view'); });
+    const pinch = async (from, to, ms) => {
+      const c = await h.center(fp);
+      await fp.evaluate(async ([cx, cy, from, to, ms]) => {
+        const el = document.querySelector('canvas.overlay');
+        const ev = (type, id, x) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: id, pointerType: 'touch', isPrimary: id === 61, clientX: cx + x, clientY: cy, buttons: type === 'pointerup' ? 0 : 1, button: 0 }));
+        ev('pointerdown', 61, -from); ev('pointerdown', 62, from);
+        const n = 6;
+        for (let i = 1; i <= n; i++) { const d = from + ((to - from) * i) / n; ev('pointermove', 61, -d); ev('pointermove', 62, d); await new Promise((r) => setTimeout(r, ms / n)); }
+        ev('pointerup', 61, -to); ev('pointerup', 62, to);
+      }, [c.x, c.y, from, to, ms]);
+      await fp.waitForTimeout(450);
+    };
+    await pinch(220, 70, 120);
+    assert(Math.abs((await zoomNow()) / want - 1) < 1e-3, `a quick pinch fits the page (${await zoomNow()} vs ${want})`);
+    await h.ev(fp, (ed) => { ed.zoomBy(2.5); ed.changed('view'); });
+    const before = await zoomNow();
+    await pinch(220, 150, 900);
+    const slow = await zoomNow();
+    assert(slow < before && Math.abs(slow / want - 1) > 0.05, `a slow pinch just zooms out (${before} → ${slow}, fit ${want})`);
+    await fp.click('.simplebar .sb-btn[aria-label="Fit page"]'); await fp.waitForTimeout(450);
     await fp.keyboard.press('v'); await fp.waitForTimeout(100);
     assert((await h.ev(fp, (ed) => ed.toolId)) === 'brush', 'other tool shortcuts stay out of full screen');
     await fp.screenshot({ path: 'tests/e2e/out/67-full-screen.png' });

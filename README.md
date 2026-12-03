@@ -20,14 +20,17 @@ The pictures on the home screen and in the About box — *Harbour at Dusk*, *Sun
 - **Non-destructive layer effects**: drop shadow, inner shadow, outer glow, stroke, colour overlay
 - **Brush engine**: dab-based with pressure / tilt dynamics, stabiliser, spacing, scatter, jitter, angle-follows-stroke, procedural grain textures (paper / canvas / rough), wet colour mixing, image tips — **42 presets** (pencils, inks, markers, oil, acrylic, watercolour, charcoal, pastel, spray, stars, leaves, erasers…) plus a full settings editor and "save as brush"
 - **Retouch tools**: smudge, blur, sharpen, dodge, burn, clone stamp
-- **Selections**: rectangle, ellipse, lasso, polygon lasso, magic wand, selection brush; add / subtract / intersect, feather, grow, shrink, smooth, border, invert, save as mask, move the selection outline
+- **Selections**: rectangle, ellipse, lasso, polygon lasso, magic wand, selection brush; add / subtract / intersect, feather, grow, shrink, smooth, border, invert, save as mask, move the selection outline. With a selection, a bar on the canvas offers copy, cut, delete, fill, to new layer, move, crop and deselect
 - **Fill & gradient**: flood fill (tolerance, contiguous, expand, all-layers), linear / radial / angle / reflected / diamond gradients with an editor
 - **Vector tools**: bezier pen, node editor, rectangle, ellipse, polygon, star, line, arrow, freeform; **boolean operations** (union / subtract / intersect / exclude), align & distribute, group, arrange, convert to path, stroke options (dash, caps, joins), gradient & pattern fills, shadows
 - **Text**: in-place editing, any installed or imported font, weight / italic / underline / strike, alignment, leading, tracking, text boxes
-- **Transform**: free transform with scale / rotate / flip, crop with aspect ratios, canvas & image size, rotate / flip canvas, trim
+- **Transform**: free transform with scale / rotate / flip, canvas & image size, rotate / flip canvas, trim
+- **Crop**: the frame starts around the page — drag any side or corner (anywhere along it, finger-sized reach), or draw the part to keep; **Crop** on the canvas or `Enter`. Fixed aspect ratios in the options bar
+- **Snip** (✂ in the title bar and the tool strip, `Shift+C`): drag over part of the picture, then **Copy** it or **Save** it as a PNG. The drawing is not changed
+- **Phones**: the side panel sits beside the canvas and folds away with the arrow on its edge (open by default); the menus are behind the ☰ button
 - **Filters** (live preview): Gaussian / box / motion / zoom / spin blur, unsharp mask, noise, median, emboss, find edges, pixelate, halftone, oil paint, glow, vignette, chromatic aberration, twirl, spherize, ripple, wave
 - **Adjustments** (destructive *or* as editable layers): brightness/contrast, hue/saturation, levels (with histogram), **curves**, exposure, vibrance, colour balance, photo filter, gradient map, invert, B&W, sepia, threshold, posterize
-- **Full-screen drawing**: just the canvas and one floating bar — brush, eraser, colour, size, undo, redo. In with the ⤢ button (title bar or the zoom pill) or `F`; out with **Exit**, `Esc`, `F` or the Back button. On Android it hides the system bars, on the desktop apps the window fills the screen
+- **Full-screen drawing**: just the canvas and one floating bar — brush, eraser, colour, size, undo, redo, fit page. In with the ⤢ button (title bar or the zoom pill) or `F`; out with **Exit**, `Esc`, `F` or the Back button. On Android it hides the system bars, on the desktop apps the window fills the screen
 - **Drawing aids**: symmetry (vertical / horizontal / quadrant / radial), perspective guides, rulers with units (px / in / cm / mm / pt), draggable guides, grid + isometric grid, snapping to grid / guides / objects, pixel grid at high zoom, view rotation & flip
 - **Colour**: HSV picker with alpha, harmony generator, 11 built-in palettes + your own, eyedropper (1–11 px averaging)
 
@@ -35,6 +38,8 @@ The pictures on the home screen and in the About box — *Harbour at Dusk*, *Sun
 - Several pages per document with thumbnails and drag-to-reorder; single / vertical / horizontal / spread / grid / free layouts. Handy for comic pages, storyboards, sprite sheets — and **every page is a frame** when you export an animated GIF
 
 ### Files, import & export
+**Open** a picture from the device (home screen: *Open a picture* or *Open…*) and the canvas takes its size; **add** one to a drawing (the *Add Image* tool, *File ▸ Add image to this drawing*, drag & drop or paste) and the canvas stays as it is.
+
 | | Import | Export |
 |---|---|---|
 | Native project `.qdraw` | ✅ | ✅ (all layers, masks, vectors, assets, thumbnail) |
@@ -136,8 +141,8 @@ Tag `vX.Y.Z` and push the tag: GitHub Actions builds the Windows, macOS and Linu
 
 ## Keyboard & input
 
-`Ctrl+K` command palette · `F1` all shortcuts (rebindable) · `V` move · `B` brush · `E` eraser · `M` marquee · `L` lasso · `W` wand · `G` bucket · `P` pen · `T` text · `I` eyedropper · `Space`-drag pan · `[` `]` brush size · `X` swap colours · `Ctrl+Z / Ctrl+Shift+Z` undo / redo · `Ctrl+T` free transform · `Ctrl+Shift+E` export · `Shift+R` back to upright · `F` full-screen drawing (`Esc` leaves) · `F11` full screen with all tools.
-Touch & pen: pinch to zoom; twist with two fingers to rotate (only a deliberate twist turns the view, and it clicks into place at upright and at quarter turns — the pill on the canvas or `Shift+R` turns it back); two-finger tap = undo, three-finger tap = redo, optional **pen-only** mode and **palm rejection**, pressure curve in *Preferences*. New drawings can be Landscape or Portrait; *Image ▸ Rotate 90°* turns an existing one.
+`Ctrl+K` command palette · `F1` all shortcuts (rebindable) · `V` move · `B` brush · `E` eraser · `M` select · `C` crop · `Shift+C` snip · `L` lasso · `W` wand · `G` bucket · `P` pen · `T` text · `I` eyedropper · `Space`-drag pan · `[` `]` brush size · `X` swap colours · `Ctrl+Z / Ctrl+Shift+Z` undo / redo · `Ctrl+T` free transform · `Ctrl+Shift+E` export · `Ctrl+0` fit the page on screen · `Shift+R` back to upright · `F` full-screen drawing (`Esc` leaves) · `F11` full screen with all tools.
+Touch & pen: pinch to zoom; twist with two fingers to rotate (only a deliberate twist turns the view, and it clicks into place at upright and at quarter turns — the pill on the canvas or `Shift+R` turns it back); two-finger tap = undo, three-finger tap = redo, a **quick pinch** (fingers pinched together fast) fits the page on screen, optional **pen-only** mode and **palm rejection**, pressure curve in *Preferences*. New drawings can be Landscape or Portrait; *Image ▸ Rotate 90°* turns an existing one.
 
 ## Project layout
 
@@ -169,7 +174,7 @@ Design notes: vector objects are immutable and raster surfaces are shared by ref
 cd backend && npm test                       # 12 tests: the Quarc login, accounts, revisions, CORS, live updates
 cd frontend
 npm run typecheck
-npm test                                     # 36 unit tests (geometry, colour, filters, selection, flood fill, history, SVG paths, transform box, view rotation…)
+npm test                                     # 44 unit tests (geometry, colour, filters, selection, flood fill, history, SVG paths, transform box, view rotation, crop/snip handles…)
 npm run build && npm run test:e2e            # browser end-to-end suite (needs Edge or Chrome installed)
 ```
 

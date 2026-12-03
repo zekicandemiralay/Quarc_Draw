@@ -11,6 +11,7 @@ import { unitFactor } from '../core/model';
 import { uid } from '../core/util';
 import { Icon } from './icons';
 import { drawMode, toggleFullDraw } from '../app/fullDraw';
+import { CanvasActions } from './CanvasActions';
 
 export function CanvasView({ ed, bare = false }: { ed: Editor; bare?: boolean }) {
   const wrap = useRef<HTMLDivElement>(null);
@@ -73,6 +74,7 @@ export function CanvasView({ ed, bare = false }: { ed: Editor; bare?: boolean })
         <canvas ref={over} className="overlay" tabIndex={0} />
         <div className="overlay-host" ref={host} />
         <ZoomChip ed={ed} />
+        <CanvasActions ed={ed} bare={bare} />
       </div>
     </div>
   );
@@ -89,7 +91,7 @@ function ZoomChip({ ed }: { ed: Editor }) {
         <button title="Zoom out" onClick={() => ed.zoomBy(1 / 1.25)}><Icon name="minus" size={14} /></button>
         <span style={{ minWidth: 44, textAlign: 'center', fontVariantNumeric: 'tabular-nums', cursor: 'pointer' }} title="Click for 100%" onClick={() => ed.zoomTo(1)}>{Math.round(z * 100)}%</span>
         <button title="Zoom in" onClick={() => ed.zoomBy(1.25)}><Icon name="plus" size={14} /></button>
-        <button title="Fit page" onClick={() => ed.fitPage()}><Icon name="fit" size={14} /></button>
+        <button title="Fit page on screen (Ctrl+0, or pinch quickly)" onClick={() => ed.fitPageSmooth()}><Icon name="fit" size={14} /></button>
         <button className="full-toggle" title={full ? 'Exit full screen (Esc)' : 'Full-screen drawing (F)'} aria-label={full ? 'Exit full screen' : 'Full-screen drawing'} onClick={toggleFullDraw}><Icon name={full ? 'collapse' : 'expand'} size={14} /></button>
         {(rot !== 0 || flipped) && <button className="upright" title="Back to upright (Shift+R)" onClick={() => ed.resetViewRotation()}><Icon name="rotate-view" size={14} /><span>{rot !== 0 ? `${rot}°` : 'Flipped'}</span><b>Upright</b></button>}
       </div>

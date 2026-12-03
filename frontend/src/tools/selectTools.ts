@@ -45,19 +45,22 @@ export class MarqueeTool extends Tool {
     return rectFromPoints(a, b);
   }
 
+  /** page coordinates of the pointer, also beside the page: a selection may well start in the margin */
+  private local(e: ToolPointer): Vec { return this.ed.view.worldToLocal(this.ed.page, e.world); }
+
   pointerDown(e: ToolPointer) {
-    if (!e.page) return;
     const ed = this.ed;
-    if (e.page.id !== ed.page.id) ed.setActivePage(e.page.id);
-    this.pageId = e.page.id;
+    if (e.page && e.page.id !== ed.page.id) ed.setActivePage(e.page.id);
+    this.pageId = ed.page.id;
     this.mode = modeFor(ed, e);
+    const p = this.local(e);
     // drag inside an existing selection (replace mode) moves the selection outline
     const sel = ed.selection;
-    if (!sel.isEmpty && this.mode === 'replace' && !e.shift && !e.alt && sel.valueAt(e.local.x, e.local.y) > 127) {
-      this.moving = { before: sel.getState(), from: e.local };
+    if (!sel.isEmpty && this.mode === 'replace' && !e.shift && !e.alt && sel.valueAt(p.x, p.y) > 127) {
+      this.moving = { before: sel.getState(), from: p };
       return;
     }
-    this.start = e.local; this.cur = e.local;
+    this.start = p; this.cur = p;
     if (ed.opts.marqueeStyle === 'fixed') this.pointerUp(e);
   }
   pointerMove(e: ToolPointer) {
@@ -65,19 +68,20 @@ export class MarqueeTool extends Tool {
     if (this.moving) {
       const sel = ed.selection;
       sel.setState(this.moving.before);
-      sel.translate(e.local.x - this.moving.from.x, e.local.y - this.moving.from.y);
+      const p = this.local(e);
+      sel.translate(p.x - this.moving.from.x, p.y - this.moving.from.y);
       ed.changed('selection');
       return;
     }
     if (!this.start) return;
-    this.cur = e.local;
+    this.cur = this.local(e);
     ed.requestOverlay();
   }
   pointerUp(e: ToolPointer) {
     const ed = this.ed;
     if (this.moving) { ed.commitSelectionHistory('Move selection', this.moving.before); this.moving = null; return; }
     if (!this.start) return;
-    this.cur = e.local;
+    this.cur = this.local(e);
     const r = this.rect(e);
     this.start = null;
     if (r.w < 2 && r.h < 2 && ed.opts.marqueeStyle !== 'fixed') { ed.deselect(); ed.requestOverlay(); return; }

@@ -1,8 +1,9 @@
 // Application menus (all items are commands so shortcuts / palette stay in sync).
 
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import type { Editor } from '../editor/editor';
-import { MenuEntry, MenuList, useOutsideClose } from './common';
+import { MenuEntry, MenuList, Popover, useOutsideClose } from './common';
+import { Icon } from './icons';
 import { FILTERS, FILTER_CATEGORIES } from '../filters/registry';
 import { ADJUSTMENT_LABELS, AdjustmentKind } from '../core/model';
 
@@ -82,5 +83,31 @@ export function MenuBar({ ed }: { ed: Editor | null }) {
         </div>
       ))}
     </div>
+  );
+}
+
+/** The same menus behind one button, for screens too narrow for the menu bar: pick a menu, then a command. */
+export function CompactMenu({ ed }: { ed: Editor | null }) {
+  const [rect, setRect] = useState<DOMRect | null>(null);
+  const [name, setName] = useState<string | null>(null);
+  const close = useCallback(() => { setRect(null); setName(null); }, []);
+  const menus = buildMenus();
+  return (
+    <>
+      <button className="btn ghost icon compact-menu" title="Menu" aria-label="Menu" onClick={(e) => (rect ? close() : setRect(e.currentTarget.getBoundingClientRect()))}><Icon name="menu" size={17} /></button>
+      {rect && (
+        <Popover anchor={{ x: rect.left, y: rect.top, w: rect.width, h: rect.height }} onClose={close} className="compact-pop">
+          {name === null ? Object.keys(menus).map((n) => (
+            <button key={n} className="menu-item" onClick={() => setName(n)}><span className="check-slot" /><span>{n}</span><span className="arrow"><Icon name="chevron-right" size={13} /></span></button>
+          )) : (
+            <>
+              <button className="menu-item" onClick={() => setName(null)}><span className="check-slot"><Icon name="chevron-left" size={13} /></span><b>{name}</b></button>
+              <div className="menu-sep" />
+              <MenuList items={menus[name]} ed={ed} onDone={close} />
+            </>
+          )}
+        </Popover>
+      )}
+    </>
   );
 }

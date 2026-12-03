@@ -146,6 +146,8 @@ export function eraseSelection(ed: Editor) {
 export interface ClipPixels { kind: 'pixels'; canvas: HTMLCanvasElement; x: number; y: number }
 export interface ClipObjects { kind: 'objects'; objects: VObject[] }
 export let clipboard: ClipPixels | ClipObjects | null = null;
+/** what Paste inside the app puts down (the system clipboard is filled separately, where the device allows it) */
+export const setClipboard = (c: ClipPixels | ClipObjects) => { clipboard = c; };
 
 export async function copyToClipboard(ed: Editor, cut = false) {
   const l = ed.layer;

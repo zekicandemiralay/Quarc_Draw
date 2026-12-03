@@ -13,6 +13,8 @@ const P: Record<string, ReactNode> = {
   wand: <><path d="M5 19L16 8" /><path d="M16 3l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z" /><path d="M20 12l.5 1.3 1.3.5-1.3.5L20 15.6l-.5-1.3-1.3-.5 1.3-.5z" /></>,
   'select-brush': <><path d="M4 20c2-1 3-2.5 3-4a2.5 2.5 0 015 0c0 1.8-2 3-8 4z" /><path d="M13 12l6-8 2 2-8 6" strokeDasharray="2.6 2" /></>,
   crop: <><path d="M6 2v14a2 2 0 002 2h14M2 6h14a2 2 0 012 2v14" /></>,
+  snip: <><circle cx="6" cy="7" r="2.6" /><circle cx="6" cy="17" r="2.6" /><path d="M8.2 8.5L20 17M8.2 15.5L20 7" /></>,
+  menu: <><path d="M4 7h16M4 12h16M4 17h16" /></>,
   eyedropper: <><path d="M20.5 3.5a2.1 2.1 0 00-3 0L14 7l-1-1-2 2 1 1-7 7v3h3l7-7 1 1 2-2-1-1 3.5-3.5a2.1 2.1 0 000-3z" /></>,
   ruler: <><rect x="3" y="8" width="18" height="8" rx="1" transform="rotate(-30 12 12)" /><path d="M8 13l1.2-.7M11 11.5l.7-1.2M14 9.8l1.2-.7" /></>,
   brush: <><path d="M18.5 3.5l2 2-9 9-2-2z" /><path d="M9.5 12.5C6.5 12 4 14 4.2 17.3 4.4 19.8 2.5 20.5 2.5 20.5 7 21.5 11 20 11.5 16.5z" /></>,

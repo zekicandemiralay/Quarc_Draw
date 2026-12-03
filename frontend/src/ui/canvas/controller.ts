@@ -15,7 +15,7 @@ interface Active { id: number; tool: Tool; page: Page | null; pan: boolean; temp
 export class CanvasController {
   private pts = new Map<number, { x: number; y: number; type: string; t: number }>();
   private active: Active | null = null;
-  private gesture: { dist: number; zoom: number; angle: number; rot: number; cx: number; cy: number; start: number; moved: number; fingers: number; raw: number; twist: number; engaged: boolean; snapped: boolean } | null = null;
+  private gesture: { dist: number; dist0: number; zoom: number; angle: number; rot: number; cx: number; cy: number; start: number; moved: number; fingers: number; raw: number; twist: number; engaged: boolean; snapped: boolean } | null = null;
   private lastPen = 0;
   private lastClick = { t: 0, x: 0, y: 0, n: 0 };
   private onAll: [string, (e: any) => void][] = [];
@@ -81,6 +81,7 @@ export class CanvasController {
     try { this.el.setPointerCapture(e.pointerId); } catch { /* synthetic / unknown pointer id */ }
     const now = performance.now();
     ed.lastInputAt = now;
+    ed.stopViewAnimation();
     if (e.pointerType === 'pen') this.lastPen = now;
     const p = prefs.get();
     if (e.pointerType === 'touch' && p.palmRejection && now - this.lastPen < 700) return;
@@ -155,7 +156,10 @@ export class CanvasController {
       const remaining = [...this.pts.values()].filter((q) => q.type === 'touch').length;
       if (remaining < 2) {
         // tap gestures: quick two-finger tap = undo, three-finger tap = redo
-        if (!cancelled && performance.now() - g.start < 260 && g.moved < 12) { if (g.fingers === 2) ed.undo(); else if (g.fingers >= 3) ed.redo(); }
+        const ms = performance.now() - g.start;
+        if (!cancelled && ms < 260 && g.moved < 12) { if (g.fingers === 2) ed.undo(); else if (g.fingers >= 3) ed.redo(); }
+        // quick pinch: two fingers pinched together fast (not a twist) → the whole page, fitted on screen
+        else if (!cancelled && g.fingers === 2 && !g.engaged && ms < 420 && g.dist / g.dist0 < 0.62) ed.fitPageSmooth();
         this.gesture = null;
         if (remaining === 0) this.active = null;
       }
@@ -177,7 +181,7 @@ export class CanvasController {
     const [a, b] = touches;
     const r = this.rect();
     this.gesture = {
-      dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, zoom: this.ed.view.zoom, angle: Math.atan2(b.y - a.y, b.x - a.x), rot: this.ed.view.rotation,
+      dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, dist0: Math.hypot(a.x - b.x, a.y - b.y) || 1, zoom: this.ed.view.zoom, angle: Math.atan2(b.y - a.y, b.x - a.x), rot: this.ed.view.rotation,
       cx: (a.x + b.x) / 2 - r.left, cy: (a.y + b.y) / 2 - r.top, start: performance.now(), moved: 0, fingers: touches.length,
       raw: this.ed.view.rotation, twist: 0, engaged: false, snapped: stickyRotation(this.ed.view.rotation).snapped,
     };
@@ -211,6 +215,7 @@ export class CanvasController {
   private wheel(e: WheelEvent) {
     e.preventDefault();
     const ed = this.ed, v = ed.view, s = this.screenOf(e);
+    ed.stopViewAnimation();
     const mouseWheel = e.deltaMode === 1 || (Number.isInteger(e.deltaY) && Math.abs(e.deltaY) >= 100 && e.deltaX === 0);
     if (e.ctrlKey || (mouseWheel && !e.shiftKey)) {
       const k = Math.exp(-e.deltaY * (e.ctrlKey && !mouseWheel ? 0.01 : 0.0016) * (e.deltaMode === 1 ? 16 : 1));

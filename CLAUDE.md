@@ -44,7 +44,15 @@ check.sh, backup.sh, restore.sh and `.github/workflows/{tests,desktop-release}.y
   `CanvasView bare` drops the rulers. Ways out: Exit, Esc, F, the zoom-pill button, Back (a `history.pushState` entry — Android's
   Back button goes through it). Screen: Tauri `setFullscreen` (capability `core:window:allow-set-fullscreen`), Android our
   `QuarcScreenPlugin` (immersive bars; Capacitor cancels the web Fullscreen API at once), browsers `requestFullscreen`.
-  Brush-family tools keep their own live settings across tool switches (`Editor.toolBrushLive`).
+  Brush-family tools keep their own live settings across tool switches (`Editor.toolBrushLive`). Fitting the page: the bar's Fit
+  button, the zoom pill, `Ctrl+0` and a quick pinch (`controller.ts`: two fingers, <420 ms, distance ×<0.62, no twist) all call
+  `Editor.fitPageSmooth` (a 230 ms glide that any new pointer or wheel stops).
+- **Crop, Snip, selection** (`tools/rectHandles.ts`, `cropTool.ts`, `snipTool.ts`, `ui/CanvasActions.tsx`): a side can be grabbed
+  anywhere along it, with a finger-sized reach, also from outside the page (tools compute page coordinates from `e.world`, not
+  `e.local`). Their buttons are on the canvas; `Editor.fitForHandles` keeps the page clear of that bar.
+- **Narrow screens** (user tests on phone and tablet): the side panel stays beside the canvas (never over it) and folds with the
+  arrow on its edge, open by default; below 980 px the menus are `CompactMenu`; at 760 px the library filters become a row.
+  Android's file chooser drops extensions it has no media type for, so the native app opens with no `accept` filter.
 - **Saving files:** everything goes through `saveBlob` / `downloadBlob` in `core/util.ts` (Android share sheet, Tauri Save dialog,
   browser download).
 - One undecodable remote document must not stop the sync round (`sync/engine.ts` skips it and logs it); sign-in, network and
@@ -52,8 +60,8 @@ check.sh, backup.sh, restore.sh and `.github/workflows/{tests,desktop-release}.y
 
 ## Tests
 
-`cd backend && npm test` (12), `cd frontend && npm run typecheck && npm test` (36) and `node tests/e2e/run.mjs [group]` after
-`npm run build` (64 steps, needs Edge/Chrome; the backend is started by the suite with the development login `--dev-auth`,
+`cd backend && npm test` (12), `cd frontend && npm run typecheck && npm test` (44) and `node tests/e2e/run.mjs [group]` after
+`npm run build` (69 steps, needs Edge/Chrome; the backend is started by the suite with the development login `--dev-auth`,
 password `dev`; `E2E_DEBUG=1` shows its output). The sync group is timing-sensitive: do not run it while Docker/Gradle builds
 are hogging the machine. Desktop: `cd desktop/src-tauri && cargo test`.
 

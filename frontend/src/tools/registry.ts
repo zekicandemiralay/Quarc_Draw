@@ -11,6 +11,7 @@ import { ShapeTool, FreeformTool, PenTool } from './shapeTools';
 import { NodeTool } from './nodeTool';
 import { TextTool } from './textTool';
 import { CropTool } from './cropTool';
+import { SnipTool } from './snipTool';
 import { ImageTool, MeasureTool } from './utilityTools';
 import { toolMeta } from './catalog';
 
@@ -37,6 +38,7 @@ export function createTool(id: string, ed: Editor): Tool {
     case 'node': return new NodeTool(ed);
     case 'text': return new TextTool(ed);
     case 'crop': return new CropTool(ed);
+    case 'snip': return new SnipTool(ed);
     case 'image': return new ImageTool(ed);
     case 'measure': return new MeasureTool(ed);
     default: return new HandTool(ed);

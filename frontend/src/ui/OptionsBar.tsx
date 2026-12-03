@@ -79,7 +79,7 @@ export function OptionsBar({ ed }: { ed: Editor }) {
         body = (<>{selMode}<Slider label="Feather" value={o.feather} min={0} max={100} format={(v) => `${v}px`} onChange={(v) => set({ feather: v })} />
           <Seg value={o.marqueeStyle} onChange={(v) => set({ marqueeStyle: v })} options={[{ value: 'free', label: 'Free' }, { value: 'square', label: '1:1' }, { value: 'fixed', label: 'Fixed' }]} />
           {o.marqueeStyle === 'fixed' && <><NumInput value={o.marqueeW} onChange={(v) => set({ marqueeW: v })} width={56} /><span>×</span><NumInput value={o.marqueeH} onChange={(v) => set({ marqueeH: v })} width={56} /></>}
-          <SelectionActions ed={ed} /></>);
+          <SelectionActions ed={ed} /><span className="hint">Painting, fills and Delete stay inside the selection · Shift adds · Alt removes</span></>);
         break;
       case 'lasso': case 'lasso-poly':
         body = (<>{selMode}<Slider label="Feather" value={o.feather} min={0} max={100} format={(v) => `${v}px`} onChange={(v) => set({ feather: v })} />{toolId === 'lasso-poly' && <span className="hint">Click points · double-click or Enter to close</span>}<SelectionActions ed={ed} /></>);
@@ -102,11 +102,14 @@ export function OptionsBar({ ed }: { ed: Editor }) {
       }
       case 'crop': {
         const t = ed.getTool('crop') as CropTool;
-        body = (<><select className="select" value={o.cropRatio} onChange={(e) => set({ cropRatio: e.target.value as any })}>
+        body = (<><select className="select" value={o.cropRatio} onChange={(e) => { set({ cropRatio: e.target.value as any }); t.ratioChanged(); }}>
           <option value="free">Free</option><option value="original">Original ratio</option><option value="1:1">1 : 1</option><option value="4:3">4 : 3</option><option value="3:2">3 : 2</option><option value="16:9">16 : 9</option><option value="9:16">9 : 16</option><option value="a4">A4</option></select>
-          <button className="btn sm primary" onClick={() => t.apply()}><Icon name="check" size={14} />Apply crop</button><span className="hint">Enter applies · Esc resets</span></>);
+          <button className="btn sm primary" onClick={() => t.apply()}><Icon name="check" size={14} />Apply crop</button><span className="hint">Drag a side or corner, or draw the part to keep · Enter crops · Esc resets</span></>);
         break;
       }
+      case 'snip':
+        body = <span className="hint">Drag over part of the picture, then Copy or Save on the canvas · Ctrl+C copies · Esc clears</span>;
+        break;
       case 'eyedropper':
         body = (<><Seg value={String(o.sampleSize) as any} onChange={(v) => set({ sampleSize: Number(v) })} options={[{ value: '1', label: '1 px' }, { value: '3', label: '3×3' }, { value: '5', label: '5×5' }, { value: '11', label: '11×11' }]} /><Switch on={o.sampleLayerOnly} onChange={(v) => set({ sampleLayerOnly: v })} label="Current layer only" /><span className="hint">Alt = background colour</span></>);
         break;

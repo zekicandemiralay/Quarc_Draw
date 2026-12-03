@@ -44,13 +44,13 @@ const reg = (...cs: Command[]) => { commands.push(...cs); };
 // ---------------------------------------------------------------- File
 reg(
   C('file.new', 'New…', 'File', () => openDialog('new'), { keys: 'Ctrl+N' }),
-  C('file.open', 'Open…', 'File', () => A.openFileDialog(), { keys: 'Ctrl+O' }),
+  C('file.open', 'Open picture or file…', 'File', () => A.openFileDialog(), { keys: 'Ctrl+O' }),
   C('file.library', 'Documents Library', 'File', () => bus.emit('toggle-panel', { id: 'library' }), { keys: 'Ctrl+Shift+O' }),
   C('file.save', 'Save to library', 'File', ({ ed }) => ed && A.saveToLibrary(ed), { keys: 'Ctrl+S', enabled: has }),
   C('file.saveas', 'Save a copy as .qdraw…', 'File', ({ ed }) => ed && A.saveAsFile(ed), { keys: 'Ctrl+Shift+S', enabled: has }),
   C('file.export', 'Export…', 'File', () => openDialog('export'), { keys: 'Ctrl+Shift+E', enabled: has }),
   C('file.export.quick', 'Quick export PNG', 'File', async ({ ed }) => { if (!ed) return; const { exportDocument, defaultExportOptions } = await import('../io/exporters'); const { downloadBlob } = await import('../core/util'); const r = await exportDocument(ed, defaultExportOptions()); downloadBlob(r.blob, r.name); toast(`Exported ${r.name}`, 'success'); }, { keys: 'Ctrl+Alt+Shift+S', enabled: has, hidden: false }),
-  C('file.place', 'Place image…', 'File', () => bus.emit('pick-image', {}), { enabled: has }),
+  C('file.place', 'Add image to this drawing…', 'File', () => bus.emit('pick-image', {}), { enabled: has }),
   C('file.print', 'Print…', 'File', async ({ ed }) => { if (!ed) return; const { printDocument } = await import('../io/print'); await printDocument(ed); }, { keys: 'Ctrl+P', enabled: has }),
   C('file.info', 'Document properties…', 'File', () => openDialog('doc-info'), { enabled: has }),
   C('file.rename', 'Rename document…', 'File', () => openDialog('rename'), { enabled: has }),
@@ -104,7 +104,7 @@ reg(
   C('image.rotate180', 'Rotate 180°', 'Image', ({ ed }) => ed && P.rotatePage(ed, ed.page, 180), { enabled: has }),
   C('image.flipH', 'Flip canvas horizontal', 'Image', ({ ed }) => ed && P.flipPage(ed, ed.page, true), { enabled: has }),
   C('image.flipV', 'Flip canvas vertical', 'Image', ({ ed }) => ed && P.flipPage(ed, ed.page, false), { enabled: has }),
-  C('image.crop', 'Crop to selection', 'Image', ({ ed }) => { if (ed && ed.selection.bounds) { P.cropPage(ed, ed.page, ed.selection.bounds); ed.deselect(); } }, { enabled: hasSel }),
+  C('image.crop', 'Crop to selection', 'Image', ({ ed }) => { if (ed && ed.selection.bounds) { P.cropPage(ed, ed.page, ed.selection.bounds); ed.deselect(); ed.fitPageSmooth(); } }, { enabled: hasSel }),
   C('image.trim', 'Trim transparent edges', 'Image', ({ ed }) => ed && P.trimToContent(ed, ed.page), { enabled: has }),
   C('image.bg', 'Page background…', 'Image', () => openDialog('page-setup'), { enabled: has }),
 );
@@ -215,7 +215,7 @@ reg(
   C('view.zoomin', 'Zoom in', 'View', ({ ed }) => ed?.zoomBy(1.25), { keys: 'Ctrl+=', enabled: has }),
   C('view.zoomin2', 'Zoom in (+)', 'View', ({ ed }) => ed?.zoomBy(1.25), { keys: 'Ctrl++', hidden: true }),
   C('view.zoomout', 'Zoom out', 'View', ({ ed }) => ed?.zoomBy(1 / 1.25), { keys: 'Ctrl+-', enabled: has }),
-  C('view.fit', 'Fit page on screen', 'View', ({ ed }) => ed?.fitPage(), { keys: 'Ctrl+0', enabled: has }),
+  C('view.fit', 'Fit page on screen', 'View', ({ ed }) => ed?.fitPageSmooth(), { keys: 'Ctrl+0', enabled: has }),
   C('view.fitwidth', 'Fit width', 'View', ({ ed }) => ed?.fitWidth(), { keys: 'Ctrl+Alt+0', enabled: has }),
   C('view.fitall', 'Show all pages', 'View', ({ ed }) => ed?.fitAll(), { enabled: has }),
   C('view.100', 'Actual size (100%)', 'View', ({ ed }) => ed?.zoomTo(1), { keys: 'Ctrl+1', enabled: has }),

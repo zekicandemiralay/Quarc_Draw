@@ -9,7 +9,8 @@ import { TOOL_CATALOG, TOOLBAR, toolMeta } from '../tools/catalog';
 import { Icon } from './icons';
 import { SimpleBar } from './SimpleBar';
 import { drawMode, exitFullDraw, toggleFullDraw } from '../app/fullDraw';
-import { MenuBar } from './MenuBar';
+import { CompactMenu, MenuBar } from './MenuBar';
+import type { SnipTool } from '../tools/snipTool';
 import { Toolbar } from './Toolbar';
 import { OptionsBar } from './OptionsBar';
 import { CanvasView } from './CanvasView';
@@ -176,14 +177,16 @@ export function App() {
       {!full && (
         <div className="titlebar">
           <div className="brand" onClick={() => setShowLibrary(true)} title="Documents library"><img src="/logo.png" alt="" /><span>Quarc <b>Draw</b></span></div>
+          <CompactMenu ed={ed} />
           <MenuBar ed={ed} />
           <div className="spacer" />
           <button className="btn ghost icon" title="Undo (Ctrl+Z)" disabled={!ed?.history.canUndo} onClick={() => ed?.undo()}><Icon name="undo" size={16} /></button>
           <button className="btn ghost icon" title="Redo (Ctrl+Shift+Z)" disabled={!ed?.history.canRedo} onClick={() => ed?.redo()}><Icon name="redo" size={16} /></button>
-          <button className="btn ghost icon" title="Command palette (Ctrl+K)" onClick={() => bus.emit('command-palette', undefined)}><Icon name="search" size={16} /></button>
+          <SnipButton ed={showLibrary ? null : ed} />
+          <button className="btn ghost icon tb-opt" title="Command palette (Ctrl+K)" onClick={() => bus.emit('command-palette', undefined)}><Icon name="search" size={16} /></button>
           <button className="btn ghost icon" title="Library" onClick={() => setShowLibrary(!showLibrary)}><Icon name="library" size={16} /></button>
           <button className="btn ghost icon" title="Full-screen drawing (F)" disabled={!ed || showLibrary} onClick={toggleFullDraw}><Icon name="expand" size={16} /></button>
-          <button className="btn ghost icon" title="Toggle panels (Tab)" onClick={() => runCommand('view.focus')}><Icon name="sliders" size={16} /></button>
+          <button className="btn ghost icon tb-opt" title="Toggle panels (Tab)" onClick={() => runCommand('view.focus')}><Icon name="sliders" size={16} /></button>
           <button className="btn ghost icon" title="Preferences" onClick={() => openDialog('prefs')}><Icon name="settings" size={16} /></button>
         </div>
       )}
@@ -209,6 +212,13 @@ export function App() {
         )}
         {ed ? <CanvasView key={ed.id} ed={ed} bare={full} /> : <div className="welcome" />}
         {full && <SimpleBar ed={ed!} />}
+        {ed && !full && (
+          <div className="dock-edge">
+            <button className="dock-toggle" title={rightDock ? 'Hide the side panel' : 'Show the side panel'} aria-label={rightDock ? 'Hide the side panel' : 'Show the side panel'} aria-expanded={rightDock} onClick={() => toggleDock(ed)}>
+              <Icon name={rightDock ? 'chevron-right' : 'chevron-left'} size={15} />
+            </button>
+          </div>
+        )}
         {ed && rightDock && !full && (
           <div className="dock">
             <div className="dock-tabs">
@@ -225,6 +235,23 @@ export function App() {
       {drag && <div className="drop-overlay">Drop to open — or onto the canvas to place images</div>}
       <input ref={fileRef} type="file" style={{ display: 'none' }} />
     </div>
+  );
+}
+
+/** the arrow on the side panel's edge; on a narrow screen the page is fitted to the room that is left */
+function toggleDock(ed: Editor) {
+  prefs.set((p) => ({ rightDock: !p.rightDock }));
+  if (window.matchMedia('(max-width: 760px)').matches) window.setTimeout(() => ed.fitPageSmooth(), 80);
+}
+
+/** Snip, one tap away in the title bar */
+function SnipButton({ ed }: { ed: Editor | null }) {
+  const on = useEditor(ed, ['tool'], () => ed?.toolId === 'snip');
+  return (
+    <button className={`btn ghost icon ${on ? 'on' : ''}`} title="Snip: copy or save part of the picture (Shift+C)" aria-label="Snip" aria-pressed={on} disabled={!ed}
+      onClick={() => { if (!ed) return; if (ed.toolId === 'snip') (ed.tool as SnipTool).close(); else ed.setTool('snip'); }}>
+      <Icon name="snip" size={16} />
+    </button>
   );
 }
 

@@ -32,7 +32,14 @@ export async function openFiles(files: File[]) {
     } catch (e: any) { console.error(e); toast(`Could not open ${f.name}: ${e?.message ?? e}`, 'error'); }
   }
 }
-export async function openFileDialog() { await openFiles(await pickFiles(OPEN_ACCEPT, true)); }
+export async function openFileDialog() {
+  // Android's file chooser turns extensions into media types and has none for .qdraw or .ora, which would grey them out:
+  // in the app, offer every file and let openFiles say which ones it cannot read.
+  const native = !!(window as any).Capacitor?.isNativePlatform?.();
+  await openFiles(await pickFiles(native ? '' : OPEN_ACCEPT, true));
+}
+/** pictures from the device (the gallery on a phone), each opened with a canvas of its own size */
+export async function openImageDialog() { await openFiles(await pickFiles('image/*', true)); }
 
 export async function openFromLibrary(id: string) {
   const open = workspace.editors.find((e) => e.doc.id === id);

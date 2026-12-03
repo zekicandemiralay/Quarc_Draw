@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { LibraryMeta, getBlob, getFolders, libraryEvents, listLibrary, patchMeta, putRecord, setFolders, saveEditor } from '../app/storage';
 import { workspace } from '../app/workspace';
-import { openFileDialog, openFiles, openFromLibrary } from '../app/actions';
+import { openFileDialog, openFiles, openFromLibrary, openImageDialog } from '../app/actions';
 import { parseDoc, peekMeta, serializeDoc } from '../io/qdraw';
 import { Icon } from './icons';
 import { PopButton, MenuList } from './common';
@@ -134,23 +134,24 @@ export function Library({ onClose }: { onClose: () => void }) {
         {folders.map((f) => <Side key={f} f={{ kind: 'folder', name: f }} icon="folder" label={f} count={live.filter((i) => i.folder === f).length} />)}
         {tags.length > 0 && <h4>Tags</h4>}
         {tags.map((t) => <Side key={t} f={{ kind: 'tag', tag: t }} icon="tag" label={t} />)}
-        <div style={{ flex: 1 }} />
+        <div className="lib-gap" style={{ flex: 1 }} />
         <Side f={{ kind: 'trash' }} icon="trash" label="Trash" count={trashed.length} />
       </div>
       <div className="lib-main">
         <div className="lib-top">
           <h2>{filter.kind === 'all' ? 'All documents' : filter.kind === 'recent' ? 'Recent' : filter.kind === 'star' ? 'Favourites' : filter.kind === 'trash' ? 'Trash' : filter.kind === 'folder' ? filter.name : `#${filter.tag}`}</h2>
           <div className="spacer" />
-          <div style={{ position: 'relative' }}><input className="input" style={{ paddingLeft: 28, width: 220 }} placeholder="Search documents…" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.stopPropagation()} /><span style={{ position: 'absolute', left: 8, top: 7, color: 'var(--text-faint)' }}><Icon name="search" size={14} /></span></div>
+          <div className="lib-search"><input className="input" placeholder="Search documents…" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.stopPropagation()} /><span style={{ position: 'absolute', left: 8, top: 7, color: 'var(--text-faint)' }}><Icon name="search" size={14} /></span></div>
           <select className="select" value={sort} onChange={(e) => setSort(e.target.value as any)}><option value="modified">Last modified</option><option value="created">Created</option><option value="title">Name</option><option value="size">Size</option></select>
           {filter.kind === 'trash' && trashed.length > 0 && <button className="btn danger" onClick={() => confirmThen('Permanently delete everything in the trash? This also deletes it from your synced storage.', () => trashed.forEach((m) => void syncEngine.deleteEverywhere(m.id)), 'Empty trash')}>Empty trash</button>}
-          <button className="btn" onClick={() => void openFileDialog().then(onClose)}><Icon name="upload" size={15} />Import</button>
+          <button className="btn" title="Open a picture or a drawing file from this device — a picture gets a canvas of its own size" onClick={() => void openFileDialog().then(onClose)}><Icon name="upload" size={15} />Open…</button>
           <button className="btn primary" onClick={() => openDialog('new')}><Icon name="plus" size={15} />New</button>
           {workspace.editors.length > 0 && <button className="btn ghost icon" title="Back to canvas" onClick={onClose}><Icon name="close" size={16} /></button>}
         </div>
         {filter.kind === 'all' && !q.trim() && !hideHero && <Hero />}
         <div className="lib-grid">
           {filter.kind !== 'trash' && <div className="new-tile" onClick={() => openDialog('new')}><div className="col" style={{ alignItems: 'center', gap: 6 }}><Icon name="file-plus" size={34} />Create new</div></div>}
+          {filter.kind === 'all' && !q.trim() && <div className="new-tile open-picture" onClick={() => void openImageDialog()}><div className="col" style={{ alignItems: 'center', gap: 6 }}><Icon name="image" size={34} />Open a picture<span className="hint">The canvas takes its size</span></div></div>}
           {shown.map((m) => (
             <div key={m.id} className="doc-card" onClick={() => !m.trashed && void open(m)} onContextMenu={(e) => e.preventDefault()}>
               <Cover m={m} />

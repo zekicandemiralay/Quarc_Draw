@@ -141,7 +141,7 @@ function MenuRow({ it, ed, onDone }: { it: MenuEntry; ed: Editor | null; onDone:
   const keys = it.keys ?? (it.command ? keysFor(it.command) : undefined);
   if (it.children) {
     return (
-      <div className="submenu" onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
+      <div className="submenu" onPointerEnter={(e) => e.pointerType === 'mouse' && setOpen(true)} onPointerLeave={(e) => e.pointerType === 'mouse' && setOpen(false)}>
         <button className="menu-item" onClick={() => setOpen(!open)}>
           <span className="check-slot" />{it.icon && <Icon name={it.icon} size={15} />}{label}<span className="arrow"><Icon name="chevron-right" size={13} /></span>
         </button>
