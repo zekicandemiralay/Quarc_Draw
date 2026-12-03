@@ -29,6 +29,8 @@ export async function render({ page, rep, shot, assert, helpers: h }) {
 
   await rep.step('layer opacity and blend modes composite correctly', async () => {
     const a = await fillRect('red', '#ff0000', 300, 300, 400, 400);
+    // the screen follows at a later frame, which can be well over 150 ms away on a busy machine: wait for it
+    for (let i = 0; i < 60 && !near(await at(500, 500), 255, 0, 0); i++) await page.waitForTimeout(50);
     assert(near(await at(500, 500), 255, 0, 0), 'solid red');
     await layer(a, { opacity: 0.5 }); await page.waitForTimeout(150);
     assert(near(await at(500, 500), 255, 128, 128, 8), `50% red over white is pink, got ${await at(500, 500)}`);

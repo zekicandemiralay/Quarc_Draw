@@ -174,9 +174,45 @@ export async function ui({ page, rep, shot, assert, helpers: h, browser }) {
     await p.context().close();
   });
 
+  await rep.step('library: with more drawings than fit, every row keeps its height and a finger scrolls to the last one', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 752 }, hasTouch: true, isMobile: true });
+    await ctx.addInitScript(() => { try { if (!localStorage.getItem('quarcdraw.prefs.v1')) localStorage.setItem('quarcdraw.prefs.v1', JSON.stringify({ tutorialSeen: true })); } catch {} });
+    const p = await ctx.newPage(); rep.attach(p);
+    await p.goto(h.url); await p.waitForSelector('.library');
+    for (let k = 0; k < 8; k++) {
+      await h.cmd(p, 'file.new'); await p.waitForSelector('.dialog'); await p.click('.dialog-f .btn.primary'); await p.waitForSelector('canvas.overlay');
+      await h.cmd(p, 'file.save'); await p.waitForTimeout(200);
+    }
+    await h.cmd(p, 'file.library');
+    await p.waitForFunction(() => document.querySelectorAll('.doc-card').length === 8, null, { timeout: 8000 });
+    const cdp = await ctx.newCDPSession(p);
+    const grid = () => p.evaluate(() => {
+      const g = document.querySelector('.lib-grid'), cards = [...g.querySelectorAll('.doc-card')];
+      return { heights: cards.map((c) => c.offsetHeight), view: g.clientHeight, all: g.scrollHeight, top: g.scrollTop };
+    });
+    for (const [width, height] of [[1280, 752], [360, 740], [800, 360]]) {
+      await p.setViewportSize({ width, height }); await p.evaluate(() => { document.querySelector('.lib-grid').scrollTop = 0; }); await p.waitForTimeout(300);
+      const g = await grid();
+      assert(Math.min(...g.heights) >= 130 && g.all > g.view, `${width}×${height}: full-height cards in a list that scrolls (${JSON.stringify(g)})`);
+      assert(g.heights[0] <= g.view, `${width}×${height}: a whole card fits on screen (${g.heights[0]} in ${g.view})`);
+      // swipe up with a finger until the end (messages lie over the list: let them go first)
+      await p.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 10000 });
+      const box = await p.locator('.lib-grid').boundingBox(), x = box.x + box.width * 0.75, y0 = box.y + box.height - 12;
+      const touch = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
+      const atEnd = async () => { const s = await grid(); return s.top >= s.all - s.view - 2; };
+      for (let n = 0; n < 12 && !(await atEnd()); n++) {
+        await touch('touchStart', y0);
+        for (let k = 1; k <= 6; k++) { await p.waitForTimeout(30); await touch('touchMove', y0 - ((box.height - 24) * k) / 6); }
+        await touch('touchEnd'); await p.waitForTimeout(400);
+      }
+      assert((await atEnd()) && (await p.locator('.library').count()) === 1, `${width}×${height}: swiping reaches the end and opens nothing (${JSON.stringify(await grid())})`);
+    }
+    await ctx.close();
+  });
+
   await rep.step('phone: side panel beside the canvas with a fold arrow, menus behind one button, crop and library usable by finger', async () => {
     const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
-    await ctx.addInitScript(() => { if (!localStorage.getItem('quarcdraw.prefs.v1')) localStorage.setItem('quarcdraw.prefs.v1', JSON.stringify({ tutorialSeen: true })); });
+    await ctx.addInitScript(() => { try { if (!localStorage.getItem('quarcdraw.prefs.v1')) localStorage.setItem('quarcdraw.prefs.v1', JSON.stringify({ tutorialSeen: true })); } catch {} });
     const p = await ctx.newPage(); rep.attach(p);
     await p.goto(h.url); await p.waitForSelector('.library');
     for (const s of ['.lib-top .btn:has-text("Open")', '.lib-top .btn.primary', '.new-tile.open-picture']) {

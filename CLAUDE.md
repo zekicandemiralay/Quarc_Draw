@@ -53,6 +53,8 @@ check.sh, backup.sh, restore.sh and `.github/workflows/{tests,desktop-release}.y
 - **Narrow screens** (user tests on phone and tablet): the side panel stays beside the canvas (never over it) and folds with the
   arrow on its edge, open by default; below 980 px the menus are `CompactMenu`; at 760 px the library filters become a row.
   Android's file chooser drops extensions it has no media type for, so the native app opens with no `accept` filter.
+  The library grid needs `grid-auto-rows: max-content`: its cards clip, so automatic rows get crushed to fit and nothing
+  scrolls. Check library changes with more drawings than fit on screen, not with an empty one.
 - **Saving files:** everything goes through `saveBlob` / `downloadBlob` in `core/util.ts` (Android share sheet, Tauri Save dialog,
   browser download).
 - One undecodable remote document must not stop the sync round (`sync/engine.ts` skips it and logs it); sign-in, network and
@@ -61,7 +63,7 @@ check.sh, backup.sh, restore.sh and `.github/workflows/{tests,desktop-release}.y
 ## Tests
 
 `cd backend && npm test` (12), `cd frontend && npm run typecheck && npm test` (44) and `node tests/e2e/run.mjs [group]` after
-`npm run build` (69 steps, needs Edge/Chrome; the backend is started by the suite with the development login `--dev-auth`,
+`npm run build` (70 steps, needs Edge/Chrome; the backend is started by the suite with the development login `--dev-auth`,
 password `dev`; `E2E_DEBUG=1` shows its output). The sync group is timing-sensitive: do not run it while Docker/Gradle builds
 are hogging the machine. Desktop: `cd desktop/src-tauri && cargo test`.
 

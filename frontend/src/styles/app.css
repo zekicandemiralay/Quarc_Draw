@@ -300,7 +300,8 @@ input, select, textarea { font: inherit; color: var(--text); }
 @media (max-height: 560px), (max-width: 760px) { .hero { display: none; } }
 .about-art { width: calc(100% + 36px); margin: -16px -18px 0; height: 150px; overflow: hidden; }
 .about-art img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 62%; display: block; }
-.lib-grid { flex: 1; overflow-y: auto; padding: 22px; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 20px; align-content: start; }
+/* rows take their cards' full height and the list scrolls: with automatic rows, cards (which clip) are squeezed to fit */
+.lib-grid { flex: 1; min-height: 0; overflow-y: auto; padding: 22px; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); grid-auto-rows: max-content; gap: 20px; align-content: start; }
 .doc-card { background: var(--bg-2); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; cursor: pointer; transition: transform var(--t), border-color var(--t); position: relative; }
 .doc-card:hover { transform: translateY(-2px); border-color: var(--accent); }
 .doc-card .cover { aspect-ratio: 4/3; background: repeating-conic-gradient(var(--bg-3) 0% 25%, var(--bg-2) 0% 50%) 50% / 16px 16px; display: grid; place-items: center; overflow: hidden; position: relative; }
@@ -308,7 +309,8 @@ input, select, textarea { font: inherit; color: var(--text); }
 .doc-card .cover .kind { position: absolute; left: 8px; top: 8px; }
 .doc-card .info { padding: 10px 12px; }
 .doc-card .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.doc-card .m { color: var(--text-faint); font-size: 11.5px; margin-top: 2px; display: flex; gap: 6px; }
+.doc-card .m { color: var(--text-faint); font-size: 11.5px; margin-top: 2px; display: flex; flex-wrap: wrap; column-gap: 4px; }
+.doc-card .m span { white-space: nowrap; }
 .doc-card .star { position: absolute; right: 8px; top: 8px; background: color-mix(in srgb, var(--bg-1) 80%, transparent); border: 0; border-radius: 6px; padding: 4px; color: var(--text-dim); cursor: pointer; }
 .doc-card .star.on { color: var(--warn); }
 .empty { color: var(--text-faint); text-align: center; padding: 60px 20px; grid-column: 1 / -1; }
@@ -505,4 +507,18 @@ table.keys td:last-child { text-align: right; }
   .lib-search input { width: 100%; }
   .lib-grid { padding: 12px; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
   .new-tile { min-height: 130px; text-align: center; }
+}
+/* short screens (a phone on its side): smaller cards and a one-line header, so whole rows fit */
+@media (max-height: 560px) {
+  .lib-grid { padding: 10px 12px; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+  .new-tile { min-height: 110px; text-align: center; }
+}
+@media (max-height: 560px) and (min-width: 761px) {
+  .lib-side { width: 170px; padding: 8px 6px; }
+  .lib-side .brand { display: none; }
+  .lib-top { padding: 8px 12px; gap: 8px; }
+  .lib-top h2 { font-size: 16px; }
+  .lib-top .spacer { display: none; }
+  .lib-search { flex: 1 1 90px; }
+  .lib-search input { width: 100%; }
 }
