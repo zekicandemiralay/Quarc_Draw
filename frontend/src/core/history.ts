@@ -110,5 +110,6 @@ export class History {
     this.undoStack.length = 0; this.redoStack.length = 0;
     this.events.emit('change', undefined);
   }
-  markSaved() { this.savedRevision = this.revision; this.events.emit('change', undefined); }
+  /** `revision`: what was actually written, if changes may have been made while writing it */
+  markSaved(revision = this.revision) { this.savedRevision = revision; this.events.emit('change', undefined); }
 }

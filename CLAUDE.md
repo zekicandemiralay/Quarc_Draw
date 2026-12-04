@@ -33,6 +33,16 @@ check.sh, backup.sh, restore.sh and `.github/workflows/{tests,desktop-release}.y
   counts as a change) and saves undo pixels as canvases of the touched tiles (never `getImageData` on a layer: the first readback
   moves the canvas off the GPU and stalls ~100 ms). Don't re-render the React status bar per pointer move. Measure with
   `npm run perf` (frames per second) — the `render` e2e group checks incremental repaints equal a full repaint.
+- **Canvas reads: the traps behind the low frame rates** (measured in Chrome, December 2026):
+  - Make contexts with `ctx2d` (`core/util.ts`). It always declares `willReadFrequently`; a context made without it is moved to
+    the CPU for good on its second `getImageData`. The first call on a canvas decides — a later flag is ignored.
+  - Never read from a GPU canvas once per dab (milliseconds each, however small). Wet brushes read 128 px blocks of the preview
+    once per flush (`under`) and tint one black tip shape into a ring of reused canvases (`tintedTip`).
+  - Blur / sharpen / dodge / burn work on a CPU copy, loaded in 256 px squares as the brush reaches them (`need`). Fill it with
+    `getImageData`/`putImageData`: a CPU canvas filled by `drawImage` from another stays ~100× slower to read. That round trip
+    is lossy (±1 on half-transparent pixels), so each stamp also goes onto the exact preview and the copy is never written back.
+- **Saving while drawing:** `saveEditor` runs one save per editor at a time, and both `storeEditor` (history revision) and
+  `encodeSurface` (surface version) note what they are saving *before* the slow encoding — noting it afterwards lost strokes.
 - **The home-screen paintings** (`frontend/public/art/*.webp`, listed in `src/ui/paintings.ts`; the `Library.tsx` `Hero` shows a
   different one each launch, swipe/dots switch, tap opens `PaintingViewer` — full screen in a gilded frame; the About box shows the
   same one) were made
@@ -63,7 +73,7 @@ check.sh, backup.sh, restore.sh and `.github/workflows/{tests,desktop-release}.y
 ## Tests
 
 `cd backend && npm test` (12), `cd frontend && npm run typecheck && npm test` (44) and `node tests/e2e/run.mjs [group]` after
-`npm run build` (70 steps, needs Edge/Chrome; the backend is started by the suite with the development login `--dev-auth`,
+`npm run build` (72 steps, needs Edge/Chrome; the backend is started by the suite with the development login `--dev-auth`,
 password `dev`; `E2E_DEBUG=1` shows its output). The sync group is timing-sensitive: do not run it while Docker/Gradle builds
 are hogging the machine. Desktop: `cd desktop/src-tauri && cargo test`.
 

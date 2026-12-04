@@ -74,7 +74,8 @@ export class PixelPreview {
     const max = 720;
     this.scale = Math.min(1, max / Math.max(this.rect.w, this.rect.h));
     this.small = createCanvas(Math.max(1, Math.round(this.rect.w * this.scale)), Math.max(1, Math.round(this.rect.h * this.scale)));
-    if (l.surface.peek()) ctx2d(this.small).drawImage(l.surface.canvas, this.rect.x, this.rect.y, this.rect.w, this.rect.h, 0, 0, this.small.width, this.small.height);
+    const sctx = ctx2d(this.small, true); // read on every move of a slider
+    if (l.surface.peek()) sctx.drawImage(l.surface.canvas, this.rect.x, this.rect.y, this.rect.w, this.rect.h, 0, 0, this.small.width, this.small.height);
   }
   update() {
     const l = findLayer(this.ed.page.layers, this.layerId)?.layer;

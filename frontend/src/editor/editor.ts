@@ -467,7 +467,7 @@ export class Editor {
     this.history.markSaved();
     this.changed('doc', 'layers', 'page', 'selection', 'objsel', 'view', 'history');
   }
-  markSaved() { this.history.markSaved(); this.lastSavedAt = Date.now(); this.isNew = false; this.changed('status'); }
+  markSaved(revision?: number) { this.history.markSaved(revision); this.lastSavedAt = Date.now(); this.isNew = false; this.changed('status'); }
   get dirty(): boolean { return this.history.isDirty; }
   dispose() { this.tool.cancel(); releaseStrokeSpares(); this.overlays = []; this.renderHook = null; this.renderRectHook = null; this.overlayHook = null; }
 }

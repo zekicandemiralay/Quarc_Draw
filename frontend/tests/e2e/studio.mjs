@@ -301,4 +301,89 @@ export async function studio({ page, rep, shot, assert, helpers: h }) {
     await page.click('.dialog-f .btn:has-text("Cancel")');
   });
 
+  await rep.step('retouch brushes change only what they touch: inside the selection, never on locked transparent pixels', async () => {
+    const [R, REACH] = [60, 40]; // the biggest of these brushes, and how far a stroke may reach beyond its line (page px)
+    for (const tool of ['tool-blur', 'tool-sharpen', 'tool-dodge', 'tool-burn']) for (const limit of ['none', 'selection', 'alpha lock']) {
+      await h.reset(page);
+      // half-transparent blocks with fully transparent columns between them: the pixels a careless copy gets wrong
+      await h.ev(page, (ed) => {
+        ed.view.resetRotation(); ed.fitPage(); ed.setTool('brush');
+        const l = ed.ensureRasterTarget(), c = l.surface.ctx, W = l.surface.width, H = l.surface.height;
+        for (let y = 0; y < H; y += 12) for (let x = 0; x < W; x += 12) {
+          if (x % 60 === 48) continue;
+          c.fillStyle = `rgba(${(x * 7) % 256},${(y * 5) % 256},${(x + y) % 256},${0.2 + ((x * 13 + y * 7) % 80) / 100})`; c.fillRect(x, y, 12, 12);
+        }
+        l.surface.touch(); ed.changed('layers', 'doc');
+      });
+      if (limit === 'selection') { await h.ev(page, (ed) => ed.setTool('marquee-rect')); await h.drag(page, [-300, -150], [0, 150]); }
+      await h.ev(page, (ed, [tool, lock]) => {
+        ed.layer.alphaLock = lock; ed.setTool('brush'); ed.setBrushPreset(tool);
+        // the layer is read through a throw-away copy: reading its own canvas could itself change pixels by a level
+        window.__grab = () => { const k = document.createElement('canvas'); k.width = ed.page.width; k.height = ed.page.height; const g = k.getContext('2d', { willReadFrequently: true }); g.drawImage(ed.layer.surface.peek(), 0, 0); return g.getImageData(0, 0, k.width, k.height).data; };
+        window.__before = window.__grab();
+      }, [tool, limit === 'alpha lock']);
+      await h.pen(page, Array.from({ length: 21 }, (_, i) => [-150 + i * 15, 0]));
+      const r = await page.evaluate(([R, REACH]) => {
+        const ed = window.__quarc.ed, W = ed.page.width, H = ed.page.height, was = window.__before;
+        const now = window.__grab();
+        const pm = ed.view.pageMatrix(ed.page), box = document.querySelector('.viewport').getBoundingClientRect();
+        const line = { y: (box.height / 2 - pm.f) / pm.d, x0: (box.width / 2 - 150 - pm.e) / pm.a, x1: (box.width / 2 + 150 - pm.e) / pm.a };
+        const sel = ed.hasSelection ? ed.selection.bounds : null;
+        let changed = 0, far = 0, outsideSelection = 0, painted = 0;
+        for (let i = 0; i < now.length; i += 4) {
+          if (now[i] === was[i] && now[i + 1] === was[i + 1] && now[i + 2] === was[i + 2] && now[i + 3] === was[i + 3]) continue;
+          const x = (i / 4) % W, y = Math.floor(i / 4 / W);
+          changed++;
+          if (!was[i + 3]) painted++;
+          if (Math.abs(y - line.y) > R / 2 + REACH || x < line.x0 - R / 2 - REACH || x > line.x1 + R / 2 + REACH) far++;
+          if (sel && (x < sel.x - 1 || x > sel.x + sel.w + 1 || y < sel.y - 1 || y > sel.y + sel.h + 1)) outsideSelection++;
+        }
+        return { changed, far, outsideSelection, painted };
+      }, [R, REACH]);
+      const what = `${tool}, ${limit}`;
+      assert(r.changed > 200, `${what}: the stroke changed something (${r.changed} px)`);
+      assert(r.far === 0, `${what}: ${r.far} px changed away from the stroke`);
+      if (limit === 'selection') assert(r.outsideSelection === 0, `${what}: ${r.outsideSelection} px changed outside the selection`);
+      if (limit === 'alpha lock') assert(r.painted === 0, `${what}: ${r.painted} transparent pixels got paint`);
+      if (limit === 'selection') await h.cmd(page, 'select.none');
+    }
+    await h.reset(page);
+  });
+
+  await rep.step('a stroke finished while the drawing is being saved is saved too', async () => {
+    await h.reset(page);
+    await h.ev(page, (ed) => { ed.setTool('brush'); ed.setBrushPreset('paint-hard-air'); ed.setFg('#c00000'); ed.setBrush({ size: 24 }); });
+    await h.pen(page, [[-200, -80], [-100, -70], [0, -80]]);
+    // make encoding slow enough to draw during it (toBlob takes its picture when it is called and only answers later)
+    await page.evaluate(() => { const real = (window.__toBlob = HTMLCanvasElement.prototype.toBlob); HTMLCanvasElement.prototype.toBlob = function (done, ...a) { real.call(this, (b) => setTimeout(() => done(b), 900), ...a); }; });
+    const was = await h.ev(page, (ed) => ed.history.savedRevision);
+    await page.evaluate(() => { window.__quarc.run('file.save'); });
+    await page.waitForTimeout(100);
+    await h.pen(page, [[0, 80], [100, 90], [200, 80]]);
+    assert((await h.ev(page, (ed) => ed.history.savedRevision)) === was, 'the second stroke was drawn while the save was still running');
+    await page.waitForFunction((was) => window.__quarc.ed.history.savedRevision !== was, was);
+    await page.evaluate(() => { HTMLCanvasElement.prototype.toBlob = window.__toBlob; });
+    assert(await h.ev(page, (ed) => ed.dirty), 'the second stroke still counts as unsaved');
+    await h.cmd(page, 'file.save');
+    await page.waitForFunction(() => !window.__quarc.ed.dirty);
+    // what is in the library now: cut the layer's PNG out of the stored .qdraw (stored uncompressed in the zip)
+    const r = await page.evaluate(async () => {
+      const ed = window.__quarc.ed, W = ed.page.width, H = ed.page.height;
+      const db = await new Promise((res) => { const q = indexedDB.open('quarcdraw'); q.onsuccess = () => res(q.result); });
+      const rec = await new Promise((res) => { const q = db.transaction('blobs').objectStore('blobs').get(ed.doc.id); q.onsuccess = () => res(q.result); });
+      const bytes = new Uint8Array(await rec.blob.arrayBuffer());
+      const find = (sig, from) => { for (let i = from; i <= bytes.length - sig.length; i++) if (sig.every((v, k) => bytes[i + k] === v)) return i; return -1; };
+      let stored = null;
+      for (let at = 0; (at = find([137, 80, 78, 71, 13, 10, 26, 10], at)) >= 0; ) {
+        const end = find([73, 69, 78, 68, 174, 66, 96, 130], at) + 8;
+        const img = await createImageBitmap(new Blob([bytes.slice(at, end)], { type: 'image/png' }));
+        if (img.width === W && img.height === H) stored = img;
+        at = end;
+      }
+      const alpha = (source) => { const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'); x.drawImage(source, 0, 0); const d = x.getImageData(0, 0, W, H).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 40) n++; return n; };
+      return { stored: stored ? alpha(stored) : -1, layer: alpha(ed.layer.surface.peek()) };
+    });
+    assert(Math.abs(r.stored - r.layer) < r.layer * 0.01, `the stored layer has both strokes (${r.stored} painted px stored, ${r.layer} on the layer)`);
+    await h.reset(page);
+  });
 }

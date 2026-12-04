@@ -7,6 +7,7 @@ import type { Layer, Page, QDocument, RasterLayer, VectorLayer, AdjustmentLayer,
 import { blendToComposite } from './model';
 import { drawObject } from './vector';
 import { acquire, release } from './canvaspool';
+import { ctx2d } from './util';
 import { composeWithEffects, hasActiveEffects } from './effects';
 import { applyAdjustment } from '../filters/pixels';
 import { getImageSync } from './assets';
@@ -252,7 +253,7 @@ export function renderPageToCanvas(
   const W = Math.max(1, Math.round(region.w * scale)), H = Math.max(1, Math.round(region.h * scale));
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
-  const ctx = c.getContext('2d')!;
+  const ctx = ctx2d(c); // the result often becomes a layer (merge, flatten, rasterize)
   renderPage(ctx, doc, page, {
     matrix: { a: scale, b: 0, c: 0, d: scale, e: -region.x * scale, f: -region.y * scale },
     width: W, height: H, scale, skipBackground: opts.skipBackground, transparentBackground: opts.transparentBackground,

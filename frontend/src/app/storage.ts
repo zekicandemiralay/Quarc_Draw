@@ -78,9 +78,22 @@ export async function deleteRecord(id: string) {
 export async function getFolders(): Promise<string[]> { return (await kvGet<string[]>('folders')) ?? []; }
 export async function setFolders(f: string[]) { await kvSet('folders', f); libraryEvents.emit('change', undefined); }
 
-/** serialise the editor's document and store it. Returns the stored meta. */
-export async function saveEditor(ed: Editor, opts: { markSyncDirty?: boolean } = {}): Promise<LibraryMeta> {
+const saving = new WeakMap<Editor, Promise<unknown>>();
+
+/**
+ * serialise the editor's document and store it. Returns the stored meta.
+ * One save of a document at a time: a later one must not be overtaken and overwritten by an earlier, slower one.
+ */
+export function saveEditor(ed: Editor, opts: { markSyncDirty?: boolean } = {}): Promise<LibraryMeta> {
+  const next = (saving.get(ed) ?? Promise.resolve()).catch(() => undefined).then(() => storeEditor(ed, opts));
+  saving.set(ed, next);
+  return next;
+}
+
+async function storeEditor(ed: Editor, opts: { markSyncDirty?: boolean }): Promise<LibraryMeta> {
   const doc = ed.doc;
+  // what is being saved is the drawing as it is now: saving takes a while, and strokes made meanwhile still need saving
+  const revision = ed.history.revision;
   const blob = await serializeDoc(doc);
   const prev = await getMeta(doc.id);
   const thumb = await readThumbnail(blob);
@@ -91,7 +104,7 @@ export async function saveEditor(ed: Editor, opts: { markSyncDirty?: boolean } =
   };
   doc.modified = meta.modified;
   await putRecord(meta, blob);
-  ed.markSaved();
+  ed.markSaved(revision);
   return meta;
 }
 

@@ -5,7 +5,7 @@ import { Editor } from '../editor/editor';
 import type { BlendMode, Layer, QDocument } from '../core/model';
 import { createDocument, createGroupLayer, createPage, createRasterLayer, createVectorLayer } from '../core/model';
 import { RasterSurface } from '../core/raster';
-import { blobToCanvas, createCanvas, ctx2d, uid } from '../core/util';
+import { blobToCanvas, cloneCanvas, createCanvas, ctx2d, uid } from '../core/util';
 import { parseDoc } from './qdraw';
 import { parseSvg } from './svg';
 import { ORA_TO_BLEND, PSD_TO_BLEND } from './exporters';
@@ -109,7 +109,7 @@ export async function psdToEditor(buf: ArrayBuffer, name: string): Promise<Edito
     return out;
   };
   pg.layers = conv(psd.children);
-  if (!pg.layers.length && psd.canvas) { const l = createRasterLayer('Background', W, H); l.surface.setFromCanvas(psd.canvas as HTMLCanvasElement); pg.layers.push(l); }
+  if (!pg.layers.length && psd.canvas) { const l = createRasterLayer('Background', W, H); l.surface.setFromCanvas(cloneCanvas(psd.canvas as HTMLCanvasElement)); pg.layers.push(l); }
   doc.pages.push(pg);
   return new Editor(doc);
 }

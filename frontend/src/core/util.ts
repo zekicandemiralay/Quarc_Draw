@@ -45,8 +45,13 @@ export const createCanvas = (w: number, h: number): HTMLCanvasElement => {
   c.height = Math.max(1, Math.round(h));
   return c;
 };
+/**
+ * A canvas's 2D context. `readback`: keep it in main memory, for canvases whose pixels are mostly read. Otherwise it stays on
+ * the graphics card — said explicitly, because left unsaid the browser moves a canvas to main memory the second time its
+ * pixels are read, for good, and everything painted on it or with it then stalls (tablets). Only the first call decides.
+ */
 export const ctx2d = (c: HTMLCanvasElement, readback = false): CanvasRenderingContext2D =>
-  c.getContext('2d', readback ? { willReadFrequently: true } : undefined)!;
+  c.getContext('2d', { willReadFrequently: readback })!;
 
 export function canvasToBlob(c: HTMLCanvasElement, type = 'image/png', quality?: number): Promise<Blob> {
   return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('toBlob failed'))), type, quality));

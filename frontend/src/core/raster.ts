@@ -24,7 +24,7 @@ export class RasterSurface {
   get isBlank() { return this._canvas === null; }
   /** the underlying canvas (allocates on first use) */
   get canvas(): HTMLCanvasElement {
-    if (!this._canvas) this._canvas = createCanvas(this.width, this.height);
+    if (!this._canvas) { this._canvas = createCanvas(this.width, this.height); ctx2d(this._canvas); } // a layer stays on the graphics card (see ctx2d)
     return this._canvas;
   }
   /** canvas if allocated, else null (for read-only paths that can skip blank layers) */
@@ -103,10 +103,9 @@ export class RasterSurface {
   /** Does any pixel have alpha > 0? Reads the layer in strips and stops at the first painted one, so a painted layer is quick to confirm. */
   hasContent(): boolean {
     if (!this._canvas) return false;
-    const STRIP = 128;
-    for (let y = 0; y < this.height; y += STRIP) {
-      const h = Math.min(STRIP, this.height - y);
-      const d = this.c2d.getImageData(0, y, this.width, h).data;
+    // every read is a round trip to the graphics card: a small strip first, then bigger ones
+    for (let y = 0, strip = 128; y < this.height; y += strip, strip = Math.min(512, strip * 2)) {
+      const d = this.c2d.getImageData(0, y, this.width, Math.min(strip, this.height - y)).data;
       for (let i = 3; i < d.length; i += 4) if (d[i]) return true;
     }
     return false;

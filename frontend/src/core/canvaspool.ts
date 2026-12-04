@@ -1,6 +1,6 @@
 // Reusable scratch canvases to avoid per-frame allocation during compositing.
 
-import { createCanvas } from './util';
+import { createCanvas, ctx2d } from './util';
 
 const pool: HTMLCanvasElement[] = [];
 const MAX_POOL = 12;
@@ -21,7 +21,9 @@ export function acquire(w: number, h: number): HTMLCanvasElement {
       return c;
     }
   }
-  return createCanvas(w, h);
+  const c = createCanvas(w, h);
+  ctx2d(c); // pooled canvases are shared by everything: none may drift into main memory because someone read it
+  return c;
 }
 export function release(c: HTMLCanvasElement) {
   const px = c.width * c.height;

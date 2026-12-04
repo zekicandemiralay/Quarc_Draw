@@ -126,6 +126,39 @@ function makeTip(kind: TipKind, hardness: number, color: string, res: number, im
   return c;
 }
 
+// A wet brush picks colour up from the canvas, so over existing paint nearly every dab has a new colour. Building a tip for
+// each (a new canvas with its gradient or bristles) cost more than painting with it. Instead one black shape is made once and
+// tinted into a few canvases that are used again and again.
+const tinted: { key: string; canvas: HTMLCanvasElement }[] = [];
+function tintedTip(shape: HTMLCanvasElement, shapeKey: string, rgb: string): HTMLCanvasElement {
+  const key = `${shapeKey}|${rgb}`;
+  for (let i = tinted.length - 1; i >= 0; i--) if (tinted[i].key === key) return tinted[i].canvas;
+  const res = shape.width;
+  // enough of them that a canvas is rarely redrawn while dabs of the same frame still refer to it, but never much memory
+  const keep = clamp(Math.floor(2e6 / (res * res)), 4, 48);
+  while (tinted.length > keep) tinted.shift()!.canvas.width = 0;
+  const slot = tinted.length === keep ? tinted.shift()! : { key: '', canvas: createCanvas(res, res) };
+  const c = slot.canvas;
+  if (c.width !== res || c.height !== res) { c.width = res; c.height = res; }
+  const ctx = ctx2d(c);
+  ctx.globalCompositeOperation = 'copy';
+  ctx.drawImage(shape, 0, 0);
+  ctx.globalCompositeOperation = 'source-in';
+  ctx.fillStyle = rgb;
+  ctx.fillRect(0, 0, res, res);
+  ctx.globalCompositeOperation = 'source-over';
+  slot.key = key;
+  tinted.push(slot);
+  return c;
+}
+
+/** A copy of a small canvas that really is in main memory (see `need` for why not `drawImage`). */
+function inMemory(src: HTMLCanvasElement): HTMLCanvasElement {
+  const c = createCanvas(src.width, src.height);
+  ctx2d(c, true).putImageData(ctx2d(src).getImageData(0, 0, src.width, src.height), 0, 0);
+  return c;
+}
+
 /** Alpha grain tile: alpha = (1 - depth) + depth * noise */
 export function grainTile(kind: GrainKind, depth: number): HTMLCanvasElement | null {
   if (kind === 'none') return null;
@@ -202,6 +235,10 @@ export function releaseStrokeSpares() { if (spare) release(spare.preview); if (s
 
 /** side of the squares a stroke's undo patch is made of */
 const PATCH_TILE = 64;
+/** side of the squares of canvas a wet brush reads to see what colour is under it */
+const SAMPLE = 128;
+/** side of the squares a pixel tool copies into main memory as the brush reaches them */
+const LOAD = 256;
 
 export class BrushStroke {
   readonly s: BrushSettings;
@@ -236,6 +273,21 @@ export class BrushStroke {
   private beforeCanvas: HTMLCanvasElement | null = null;
   /** scratch space for compositing one flushed region; grows when needed and lives as long as the stroke */
   private scratch: HTMLCanvasElement | null = null;
+  /** wet paint: squares of the preview already read (see `under`) */
+  private samples = new Map<number, ImageData>();
+  /** the tip of a dry brush: one colour for the whole stroke */
+  private tip: HTMLCanvasElement | null = null;
+  // blur / sharpen / dodge / burn work on the pixels themselves — see the constructor
+  private work: HTMLCanvasElement | null = null;
+  private wctx: CanvasRenderingContext2D | null = null;
+  private maskCopy: HTMLCanvasElement | null = null;
+  private lockCopy: HTMLCanvasElement | null = null;
+  /** what is copied into main memory, from where, and which squares are there already */
+  private copies: [HTMLCanvasElement, CanvasRenderingContext2D][] = [];
+  private loaded = new Set<number>();
+  private stampCopy: HTMLCanvasElement | null = null;
+  private tipCopies = new Map<number, HTMLCanvasElement>();
+  private tipAlphas = new Map<number, Uint8ClampedArray>();
 
   constructor(o: StrokeOptions) {
     this.o = o; this.s = o.settings;
@@ -250,21 +302,34 @@ export class BrushStroke {
     const kept = spare;
     if (kept && !this.direct && kept.surface === o.surface && kept.version === o.surface.version && kept.preview.width === this.w && kept.preview.height === this.h) {
       this.preview = kept.preview; spare = null; // still the same pixels as the layer: nothing to copy
-      this.pctx = this.preview.getContext('2d')!;
+      this.pctx = ctx2d(this.preview);
     } else {
       if (kept) { release(kept.preview); spare = null; }
       this.preview = acquire(this.w, this.h);
-      this.pctx = this.preview.getContext('2d', { willReadFrequently: this.direct })!;
+      this.pctx = ctx2d(this.preview);
       this.pctx.drawImage(this.base, 0, 0);
     }
     if (!this.direct) {
       if (spareBuf && spareBuf.width === this.w && spareBuf.height === this.h) { this.buf = spareBuf; spareBuf = null; }
       else { if (spareBuf) release(spareBuf); spareBuf = null; this.buf = acquire(this.w, this.h); }
-      this.bctx = this.buf.getContext('2d')!;
+      this.bctx = ctx2d(this.buf);
+    } else if (['blur', 'sharpen', 'dodge', 'burn'].includes(this.s.mode)) {
+      // These tools read the pixels under every dab — from the graphics card that made them crawl. So a copy to read from is
+      // kept in main memory, with everything a dab needs next to it; squares are copied there as the brush reaches them
+      // (`need`). Each dab goes both onto that copy and onto the preview, so pixels no dab touched are never rewritten.
+      const inMemoryCopy = (from: HTMLCanvasElement) => {
+        const c = createCanvas(this.w, this.h), ctx = ctx2d(c, true);
+        this.copies.push([from, ctx]);
+        return c;
+      };
+      this.work = inMemoryCopy(this.base);
+      this.wctx = ctx2d(this.work, true);
+      if (o.selectionMask) this.maskCopy = inMemoryCopy(o.selectionMask);
+      if (o.alphaLock) this.lockCopy = inMemoryCopy(this.base);
     } else {
       // keep an immutable copy of the original for selection restore
       this.beforeCanvas = acquire(this.w, this.h);
-      this.beforeCanvas.getContext('2d')!.drawImage(this.base, 0, 0);
+      ctx2d(this.beforeCanvas).drawImage(this.base, 0, 0);
     }
   }
 
@@ -389,31 +454,50 @@ export class BrushStroke {
     const r: Rect = { x: x - half, y: y - half, w: half * 2, h: half * 2 };
     this.addDirty(r);
     if (this.direct) return this.directDab(x, y, size, angle, alpha, r);
-    const ctx = this.bctx!;
     const res = Math.min(512, Math.max(8, Math.ceil(s.size * (this.o.sizeScale ?? 1) * 1.3)));
-    let colorStr = this.color;
-    if (!this.erase && s.wet > 0) colorStr = this.pickWet(x, y, size);
-    const tip = makeTip(s.tip === 'spray' ? 'round' : s.tip, s.tip === 'spray' ? 0.7 : s.hardness, this.erase ? '#000000' : colorStr, res, s.tipImage);
-    ctx.save();
+    const kind = s.tip === 'spray' ? 'round' : s.tip, hardness = s.tip === 'spray' ? 0.7 : s.hardness;
+    let tip: HTMLCanvasElement;
+    if (!this.erase && s.wet > 0) {
+      const rgb = this.pickWet(x, y);
+      const a = this.rgba.a, shade = a >= 1 ? 'rgb(0,0,0)' : `rgba(0,0,0,${+a.toFixed(3)})`;
+      tip = tintedTip(makeTip(kind, hardness, shade, res, s.tipImage), `${kind}|${hardness.toFixed(2)}|${shade}|${res}|${s.tipImage ?? ''}`, rgb);
+    } else {
+      tip = this.tip ??= makeTip(kind, hardness, this.erase ? '#000000' : this.color, res, s.tipImage);
+    }
+    // the same as translate → rotate → scale, without saving and restoring the whole context state for every dab
+    const cos = angle ? Math.cos(angle) : 1, sin = angle ? Math.sin(angle) : 0, k = s.roundness;
+    const ctx = this.bctx!;
     ctx.globalAlpha = clamp(alpha, 0, 1);
-    ctx.translate(x, y);
-    if (angle) ctx.rotate(angle);
-    if (s.roundness !== 1) ctx.scale(1, s.roundness);
+    ctx.setTransform(cos, sin, -sin * k, cos * k, x, y);
     ctx.drawImage(tip, -size / 2, -size / 2, size, size);
-    ctx.restore();
   }
 
-  /** wet paint: slowly blend brush colour with what is on the canvas under the dab */
-  private pickWet(x: number, y: number, size: number): string {
-    const px = clamp(Math.round(x), 0, this.w - 1), py = clamp(Math.round(y), 0, this.h - 1);
-    const d = this.pctx.getImageData(px, py, 1, 1).data;
+  /** wet paint: slowly blend brush colour with what is on the canvas under the dab. Returns the colour (without alpha). */
+  private pickWet(x: number, y: number): string {
+    const d = this.under(clamp(Math.round(x), 0, this.w - 1), clamp(Math.round(y), 0, this.h - 1));
     if (d[3] > 8) {
       const under: RGBA = { r: d[0], g: d[1], b: d[2], a: 1 };
       this.wetColor = mix(this.wetColor, under, 0.1 * this.s.wet);
     }
     this.wetColor = mix(this.wetColor, this.rgba, 0.04 * (1 - this.s.wet * 0.5));
-    void size;
-    return rgbaToCss({ ...this.wetColor, a: this.rgba.a });
+    return rgbaToCss({ ...this.wetColor, a: 1 });
+  }
+
+  /**
+   * The preview's pixel at (px, py). Reading from the graphics card takes milliseconds however little is asked for, and wet
+   * paint asks for every dab — so a square around the point is read once and used until the preview changes (`flush`).
+   */
+  private under(px: number, py: number): Uint8ClampedArray {
+    const bx = Math.floor(px / SAMPLE), by = Math.floor(py / SAMPLE);
+    const key = by * 4096 + bx;
+    let block = this.samples.get(key);
+    if (!block) {
+      const x = bx * SAMPLE, y = by * SAMPLE;
+      block = this.pctx.getImageData(x, y, Math.min(SAMPLE, this.w - x), Math.min(SAMPLE, this.h - y));
+      this.samples.set(key, block);
+    }
+    const i = ((py - by * SAMPLE) * block.width + (px - bx * SAMPLE)) * 4;
+    return block.data.subarray(i, i + 4);
   }
 
   // ---- direct (pixel-source) tools ----
@@ -430,10 +514,10 @@ export class BrushStroke {
     const area = rectIntersect({ x: rx, y: ry, w: D, h: D }, { x: 0, y: 0, w: this.w, h: this.h });
     if (!area) return;
     const tip = makeTip('round', s.hardness, '#000', Math.max(8, Math.min(256, D)));
-    const stamp = acquire(D, D);
-    const sctx = stamp.getContext('2d')!;
     const strength = clamp(s.strength * (this.o.eraseOverride ? 1 : 1) * (0.35 + 0.65 * alpha), 0, 1);
-    let modified: HTMLCanvasElement | null = null;
+    if (this.work) return this.pixelDab(rx, ry, D, tip, strength);
+    const stamp = acquire(D, D);
+    const sctx = ctx2d(stamp);
 
     if (s.mode === 'smudge') {
       if (!this.carry || !this.carryReady) this.initCarry({ x, y, pressure: 1, tiltX: 0, tiltY: 0, time: 0 });
@@ -442,79 +526,105 @@ export class BrushStroke {
       sctx.drawImage(carry, 0, 0, D, D);
       sctx.globalCompositeOperation = 'destination-in';
       sctx.drawImage(tip, 0, 0, D, D);
-      modified = stamp;
-      this.compositeDirect(rx, ry, D, modified, strength, 'source-over');
+      this.compositeDirect(rx, ry, D, stamp, strength);
       // pick-up
       const cc = ctx2d(carry);
       cc.globalAlpha = 1 - clamp(strength, 0.05, 0.95) * 0.85;
       cc.drawImage(this.beforeCanvasOrPreview(), rx, ry, D, D, 0, 0, carry.width, carry.height);
       cc.globalAlpha = 1;
-      release(stamp);
-      return;
-    }
-    if (s.mode === 'clone') {
+    } else if (s.mode === 'clone' && this.o.cloneSource) {
       const src = this.o.cloneSource;
-      if (!src) { release(stamp); return; }
       sctx.drawImage(src.canvas, rx + src.dx, ry + src.dy, D, D, 0, 0, D, D);
       sctx.globalCompositeOperation = 'destination-in';
       sctx.drawImage(tip, 0, 0, D, D);
-      this.compositeDirect(rx, ry, D, stamp, clamp(alpha * s.opacity + 0.0, 0, 1), 'source-over');
-      release(stamp);
-      return;
-    }
-    if (s.mode === 'blur' || s.mode === 'sharpen') {
-      const src = this.pctx.getImageData(rx, ry, D, D);
-      const pix = { data: src.data, width: D, height: D };
-      if (s.mode === 'blur') gaussianBlur(pix, Math.max(1, D / 10)); else sharpen3(pix, 1.2);
-      sctx.putImageData(new ImageData(pix.data, D, D), 0, 0);
-      sctx.globalCompositeOperation = 'destination-in';
-      sctx.drawImage(tip, 0, 0, D, D);
-      this.compositeDirect(rx, ry, D, stamp, strength, 'source-over');
-      release(stamp);
-      return;
-    }
-    if (s.mode === 'dodge' || s.mode === 'burn') {
-      const src = this.pctx.getImageData(rx, ry, D, D), d = src.data;
-      const tcx = ctx2d(createCanvas(D, D), true);
-      tcx.drawImage(tip, 0, 0, D, D);
-      const ta = tcx.getImageData(0, 0, D, D).data;
-      const k = strength * 0.18 * (s.mode === 'dodge' ? 1 : -1);
-      for (let i = 0; i < d.length; i += 4) {
-        const w = ta[i + 3] / 255; if (!w || !d[i + 3]) continue;
-        const l = (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
-        const range = s.range === 'shadows' ? 1 - l : s.range === 'highlights' ? l : 1 - Math.abs(l * 2 - 1);
-        const f = 1 + k * w * (0.25 + range);
-        d[i] = d[i] * f + (k > 0 ? 255 * (f - 1) * 0.25 : 0); d[i + 1] = d[i + 1] * f + (k > 0 ? 255 * (f - 1) * 0.25 : 0); d[i + 2] = d[i + 2] * f + (k > 0 ? 255 * (f - 1) * 0.25 : 0);
-      }
-      // write result via selection-aware path
-      sctx.putImageData(src, 0, 0);
-      this.compositeDirect(rx, ry, D, stamp, 1, 'copy-masked');
-      release(stamp);
-      return;
+      this.compositeDirect(rx, ry, D, stamp, clamp(alpha * s.opacity + 0.0, 0, 1));
     }
     release(stamp);
     void r; void angle;
   }
   private beforeCanvasOrPreview() { return this.preview; }
 
-  /** composite a stamp onto the preview honouring selection + alpha lock */
-  private compositeDirect(rx: number, ry: number, D: number, stamp: HTMLCanvasElement, alpha: number, mode: 'source-over' | 'copy-masked') {
+  /**
+   * Make sure the squares under `r` are in main memory. The pixels are carried over by hand on purpose: after `drawImage`
+   * from a canvas on the graphics card the copy stays tied to it, and every later read pays about a millisecond for that.
+   */
+  private need(r: Rect) {
+    const a = rectIntersect(rectRound(r), { x: 0, y: 0, w: this.w, h: this.h });
+    if (!a) return;
+    for (let ty = Math.floor(a.y / LOAD); ty * LOAD < a.y + a.h; ty++) {
+      for (let tx = Math.floor(a.x / LOAD); tx * LOAD < a.x + a.w; tx++) {
+        const key = ty * 4096 + tx;
+        if (this.loaded.has(key)) continue;
+        this.loaded.add(key);
+        const x = tx * LOAD, y = ty * LOAD, w = Math.min(LOAD, this.w - x), h = Math.min(LOAD, this.h - y);
+        for (const [from, to] of this.copies) to.putImageData(ctx2d(from).getImageData(x, y, w, h), x, y);
+      }
+    }
+  }
+
+  /** one dab of blur / sharpen / dodge / burn, entirely in main memory (`work`) */
+  private pixelDab(rx: number, ry: number, D: number, tip: HTMLCanvasElement, strength: number) {
+    const s = this.s;
+    this.need({ x: rx, y: ry, w: D, h: D });
+    const src = this.wctx!.getImageData(rx, ry, D, D), d = src.data;
+    const stamp = (this.stampCopy ??= createCanvas(D, D));
+    if (stamp.width !== D || stamp.height !== D) { stamp.width = D; stamp.height = D; }
+    const sctx = ctx2d(stamp, true);
+    sctx.globalCompositeOperation = 'source-over';
+    let shape = this.tipCopies.get(tip.width);
+    if (!shape) { shape = inMemory(tip); this.tipCopies.set(tip.width, shape); }
+
+    if (s.mode === 'blur' || s.mode === 'sharpen') {
+      const pix = { data: d, width: D, height: D };
+      if (s.mode === 'blur') gaussianBlur(pix, Math.max(1, D / 10)); else sharpen3(pix, 1.2);
+      sctx.putImageData(new ImageData(pix.data, D, D), 0, 0);
+      sctx.globalCompositeOperation = 'destination-in';
+      sctx.drawImage(shape, 0, 0, D, D);
+      this.compositeDirect(rx, ry, D, stamp, strength);
+      return;
+    }
+    // dodge / burn
+    let ta = this.tipAlphas.get(D);
+    if (!ta) {
+      const t = ctx2d(createCanvas(D, D), true);
+      t.drawImage(shape, 0, 0, D, D);
+      ta = t.getImageData(0, 0, D, D).data;
+      this.tipAlphas.set(D, ta);
+    }
+    const k = strength * 0.18 * (s.mode === 'dodge' ? 1 : -1);
+    for (let i = 0; i < d.length; i += 4) {
+      const w = ta[i + 3] / 255; if (!w || !d[i + 3]) continue;
+      const l = (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
+      const range = s.range === 'shadows' ? 1 - l : s.range === 'highlights' ? l : 1 - Math.abs(l * 2 - 1);
+      const f = 1 + k * w * (0.25 + range);
+      d[i] = d[i] * f + (k > 0 ? 255 * (f - 1) * 0.25 : 0); d[i + 1] = d[i + 1] * f + (k > 0 ? 255 * (f - 1) * 0.25 : 0); d[i + 2] = d[i + 2] * f + (k > 0 ? 255 * (f - 1) * 0.25 : 0);
+    }
+    // write result via selection-aware path; the stamp holds the whole modified footprint and goes over the current pixels
+    sctx.putImageData(src, 0, 0);
+    this.compositeDirect(rx, ry, D, stamp, 1);
+  }
+
+  /** composite a stamp onto the preview (and a pixel tool's copy), honouring selection + alpha lock */
+  private compositeDirect(rx: number, ry: number, D: number, stamp: HTMLCanvasElement, alpha: number) {
     const sctx = stamp.getContext('2d')!;
-    if (this.o.selectionMask) {
+    const mask = this.maskCopy ?? this.o.selectionMask;
+    if (mask) {
       sctx.save(); sctx.globalCompositeOperation = 'destination-in';
-      sctx.drawImage(this.o.selectionMask, rx, ry, D, D, 0, 0, D, D);
+      sctx.drawImage(mask, rx, ry, D, D, 0, 0, D, D);
       sctx.restore();
     }
     if (this.o.alphaLock) {
       sctx.save(); sctx.globalCompositeOperation = 'destination-in';
-      sctx.drawImage(this.beforeCanvas ?? this.base, rx, ry, D, D, 0, 0, D, D);
+      sctx.drawImage(this.lockCopy ?? this.beforeCanvas ?? this.base, rx, ry, D, D, 0, 0, D, D);
       sctx.restore();
     }
-    this.pctx.save();
-    void mode; // 'copy-masked' stamps already contain the full modified footprint; draw them over the current pixels
-    this.pctx.globalAlpha = alpha;
-    this.pctx.drawImage(stamp, rx, ry);
-    this.pctx.restore();
+    for (const to of [this.pctx, this.wctx]) {
+      if (!to) continue;
+      to.save();
+      to.globalAlpha = alpha;
+      to.drawImage(stamp, rx, ry);
+      to.restore();
+    }
   }
 
   // ---- bookkeeping ----
@@ -535,31 +645,36 @@ export class BrushStroke {
     // restore base in region
     this.pctx.clearRect(R.x, R.y, R.w, R.h);
     this.pctx.drawImage(this.base, R.x, R.y, R.w, R.h, R.x, R.y, R.w, R.h);
-    if (!this.scratch || this.scratch.width < R.w || this.scratch.height < R.h) {
-      const w = Math.max(R.w, this.scratch?.width ?? 0), h = Math.max(R.h, this.scratch?.height ?? 0);
-      if (this.scratch) this.scratch.width = this.scratch.height = 1; // free the old one at once
-      this.scratch = createCanvas(Math.ceil(w / 128) * 128, Math.ceil(h / 128) * 128);
-    }
-    const tmp = this.scratch;
-    const tctx = ctx2d(tmp);
-    tctx.clearRect(0, 0, R.w, R.h);
-    tctx.drawImage(this.buf!, R.x, R.y, R.w, R.h, 0, 0, R.w, R.h);
-    // grain
     const gt = s.grain !== 'none' ? grainTile(s.grain, s.grainDepth) : null;
-    if (gt) {
-      const pat = tctx.createPattern(gt, 'repeat')!;
-      const sc = Math.max(0.25, s.grainScale);
-      pat.setTransform(new DOMMatrix().translate(-R.x, -R.y).scale(sc));
-      tctx.globalCompositeOperation = 'destination-in'; tctx.fillStyle = pat; tctx.fillRect(0, 0, R.w, R.h);
-      tctx.globalCompositeOperation = 'source-over';
+    const lock = this.o.alphaLock && !this.erase;
+    // grain, selection and alpha lock are applied to a copy of the stroke; without them it goes straight onto the picture
+    let from = this.buf!, fx = R.x, fy = R.y;
+    if (gt || this.o.selectionMask || lock) {
+      if (!this.scratch || this.scratch.width < R.w || this.scratch.height < R.h) {
+        const w = Math.max(R.w, this.scratch?.width ?? 0), h = Math.max(R.h, this.scratch?.height ?? 0);
+        if (this.scratch) this.scratch.width = this.scratch.height = 1; // free the old one at once
+        this.scratch = createCanvas(Math.ceil(w / 128) * 128, Math.ceil(h / 128) * 128);
+      }
+      const tctx = ctx2d(this.scratch);
+      tctx.clearRect(0, 0, R.w, R.h);
+      tctx.drawImage(this.buf!, R.x, R.y, R.w, R.h, 0, 0, R.w, R.h);
+      if (gt) {
+        const pat = tctx.createPattern(gt, 'repeat')!;
+        const sc = Math.max(0.25, s.grainScale);
+        pat.setTransform(new DOMMatrix().translate(-R.x, -R.y).scale(sc));
+        tctx.globalCompositeOperation = 'destination-in'; tctx.fillStyle = pat; tctx.fillRect(0, 0, R.w, R.h);
+        tctx.globalCompositeOperation = 'source-over';
+      }
+      if (this.o.selectionMask) { tctx.globalCompositeOperation = 'destination-in'; tctx.drawImage(this.o.selectionMask, R.x, R.y, R.w, R.h, 0, 0, R.w, R.h); tctx.globalCompositeOperation = 'source-over'; }
+      if (lock) { tctx.globalCompositeOperation = 'destination-in'; tctx.drawImage(this.base, R.x, R.y, R.w, R.h, 0, 0, R.w, R.h); tctx.globalCompositeOperation = 'source-over'; }
+      from = this.scratch; fx = 0; fy = 0;
     }
-    if (this.o.selectionMask) { tctx.globalCompositeOperation = 'destination-in'; tctx.drawImage(this.o.selectionMask, R.x, R.y, R.w, R.h, 0, 0, R.w, R.h); tctx.globalCompositeOperation = 'source-over'; }
-    if (this.o.alphaLock && !this.erase) { tctx.globalCompositeOperation = 'destination-in'; tctx.drawImage(this.base, R.x, R.y, R.w, R.h, 0, 0, R.w, R.h); tctx.globalCompositeOperation = 'source-over'; }
     this.pctx.save();
     this.pctx.globalAlpha = s.opacity;
     this.pctx.globalCompositeOperation = this.erase ? 'destination-out' : blendToComposite(s.blend);
-    this.pctx.drawImage(tmp, 0, 0, R.w, R.h, R.x, R.y, R.w, R.h);
+    this.pctx.drawImage(from, fx, fy, R.w, R.h, R.x, R.y, R.w, R.h);
     this.pctx.restore();
+    this.samples.clear(); // the preview changed: what wet paint read from it is out of date
     return R;
   }
 
@@ -623,11 +738,18 @@ export class BrushStroke {
     if (this.buf) {
       if (this.pending) this.markTouched(this.pending); // dabs drawn but never flushed (a cancelled stroke) must be wiped too
       // wipe just the tiles the stroke used and keep the buffer for the next stroke
-      if (this.bctx && this.touched.size && this.touched.size < 4000) { for (const r of this.touchedRects()) this.bctx.clearRect(r.x - 2, r.y - 2, r.w + 4, r.h + 4); if (spareBuf) release(spareBuf); spareBuf = this.buf; }
+      if (this.bctx && this.touched.size && this.touched.size < 4000) {
+        this.bctx.setTransform(1, 0, 0, 1, 0, 0); this.bctx.globalAlpha = 1; // dabs leave their own behind
+        for (const r of this.touchedRects()) this.bctx.clearRect(r.x - 2, r.y - 2, r.w + 4, r.h + 4);
+        if (spareBuf) release(spareBuf); spareBuf = this.buf;
+      }
       else release(this.buf);
     }
     if (this.beforeCanvas) release(this.beforeCanvas);
     if (this.scratch) { this.scratch.width = this.scratch.height = 1; this.scratch = null; }
+    // the main-memory canvases of the pixel tools are not pooled: free them now
+    for (const c of [this.work, this.maskCopy, this.lockCopy, this.stampCopy, ...this.tipCopies.values()]) if (c) c.width = c.height = 0;
+    this.tipCopies.clear(); this.tipAlphas.clear(); this.samples.clear(); this.loaded.clear(); this.copies.length = 0;
   }
 }
 

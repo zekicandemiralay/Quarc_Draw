@@ -16,10 +16,12 @@ const pngCache = new WeakMap<RasterSurface, { version: number; data: Uint8Array 
 async function encodeSurface(s: RasterSurface): Promise<Uint8Array | null> {
   const hit = pngCache.get(s);
   if (hit && hit.version === s.version) return hit.data;
+  // the version of the pixels being encoded: encoding takes a while, and a stroke finished meanwhile is not in this PNG
+  const version = s.version;
   const c = s.peek();
   let data: Uint8Array | null = null;
   if (c && s.hasContent()) data = new Uint8Array(await (await canvasToBlob(c, 'image/png')).arrayBuffer());
-  pngCache.set(s, { version: s.version, data });
+  pngCache.set(s, { version, data });
   return data;
 }
 
